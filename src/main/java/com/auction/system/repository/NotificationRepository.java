@@ -23,4 +23,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findByRecipientIdAndIsReadFalseAndContentStartingWith(Long recipientId, String contentPrefix);
 
     List<Notification> findByRecipientIdAndContentStartingWithOrderByCreatedAtAscIdAsc(Long recipientId, String contentPrefix);
+
+    List<Notification> findByContentStartingWithOrderByCreatedAtAscIdAsc(String contentPrefix);
 }
