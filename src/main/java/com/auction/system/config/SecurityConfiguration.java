@@ -63,6 +63,7 @@ public class SecurityConfiguration {
                     .requestMatchers(HttpMethod.POST, "/api/admin/auth/activate").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/auctions", "/api/auctions/*").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/files/*", "/api/categories/conditions").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
                     .requestMatchers("/api/register").permitAll()
                     .requestMatchers("/api/activate").permitAll()

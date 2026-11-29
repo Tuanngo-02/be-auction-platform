@@ -150,6 +150,10 @@ spring:
         jwt:
           authority-prefix: ''
           authorities-claim-name: auth
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 16MB
   task:
     execution:
       thread-name-prefix: auction-system-task-
@@ -172,6 +176,8 @@ server:
     session:
       cookie:
         http-only: true
+  tomcat:
+    max-swallow-size: 25MB
 
 springdoc:
   show-actuator: true
@@ -215,4 +221,6 @@ jhipster:
 # https://www.jhipster.tech/common-application-properties/
 # ===================================================================
 
-# application:
+application:
+  file-storage:
+    dir: ./uploads
