@@ -10,8 +10,14 @@ public class ProductConditionDTO implements Serializable {
 
     private String code;
     private String label;
+    private String description;
 
     public ProductConditionDTO() {}
+
+    public ProductConditionDTO(String code, String label, String description) {
+        this(code, label);
+        this.description = description;
+    }
 
     public ProductConditionDTO(String code, String label) {
         this.code = code;
@@ -32,5 +38,13 @@ public class ProductConditionDTO implements Serializable {
 
     public void setLabel(String label) {
         this.label = label;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
     }
 }

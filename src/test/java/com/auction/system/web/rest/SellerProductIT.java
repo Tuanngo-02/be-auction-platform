@@ -118,7 +118,8 @@ class SellerProductIT {
             .andExpect(jsonPath("$.statusCode").value(200))
             .andExpect(jsonPath("$.data", hasSize(4)))
             .andExpect(jsonPath("$.data[0].code").value("NEW"))
-            .andExpect(jsonPath("$.data[0].label").value("Mới"));
+            .andExpect(jsonPath("$.data[0].label").value("Mới 100% nguyên hộp"))
+            .andExpect(jsonPath("$.data[3].code").value("ANTIQUE"));
     }
 
     @Test

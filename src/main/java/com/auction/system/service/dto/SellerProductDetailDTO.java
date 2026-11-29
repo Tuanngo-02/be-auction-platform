@@ -12,6 +12,12 @@ public class SellerProductDetailDTO implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long productId;
+    private String productName;
+    private String brand;
+    private String manufactureYear;
+    private String origin;
+    private String description;
+    private java.util.Map<String, Object> autoAuction;
     private String productInformation;
     private Long categoryId;
     private String categoryName;
@@ -127,5 +133,53 @@ public class SellerProductDetailDTO implements Serializable {
 
     public void setLinkedAuctionId(Long linkedAuctionId) {
         this.linkedAuctionId = linkedAuctionId;
+    }
+
+    public String getProductName() {
+        return productName;
+    }
+
+    public void setProductName(String productName) {
+        this.productName = productName;
+    }
+
+    public String getBrand() {
+        return brand;
+    }
+
+    public void setBrand(String brand) {
+        this.brand = brand;
+    }
+
+    public String getManufactureYear() {
+        return manufactureYear;
+    }
+
+    public void setManufactureYear(String manufactureYear) {
+        this.manufactureYear = manufactureYear;
+    }
+
+    public String getOrigin() {
+        return origin;
+    }
+
+    public void setOrigin(String origin) {
+        this.origin = origin;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public java.util.Map<String, Object> getAutoAuction() {
+        return autoAuction;
+    }
+
+    public void setAutoAuction(java.util.Map<String, Object> autoAuction) {
+        this.autoAuction = autoAuction;
     }
 }

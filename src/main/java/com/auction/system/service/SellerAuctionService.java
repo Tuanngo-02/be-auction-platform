@@ -456,7 +456,7 @@ public class SellerAuctionService {
     }
 
     private boolean canDelete(Auction auction) {
-        if (!STATUS_DRAFT.equalsIgnoreCase(auction.getStatus())) {
+        if (!STATUS_DRAFT.equalsIgnoreCase(auction.getStatus()) && !AutoAuctionService.isAuto(auction.getStatus())) {
             return false;
         }
         Long auctionId = auction.getId();

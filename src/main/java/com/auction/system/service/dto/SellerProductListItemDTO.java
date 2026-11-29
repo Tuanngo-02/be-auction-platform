@@ -10,6 +10,7 @@ public class SellerProductListItemDTO implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long productId;
+    private String productName;
     private String productInformation;
     private String thumbnailUrl;
     private Long categoryId;
@@ -116,5 +117,13 @@ public class SellerProductListItemDTO implements Serializable {
 
     public void setAuctionStatus(String auctionStatus) {
         this.auctionStatus = auctionStatus;
+    }
+
+    public String getProductName() {
+        return productName;
+    }
+
+    public void setProductName(String productName) {
+        this.productName = productName;
     }
 }

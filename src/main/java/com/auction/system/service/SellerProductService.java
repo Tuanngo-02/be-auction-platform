@@ -26,8 +26,10 @@ public class SellerProductService {
     private static final int MIN_INFO_LENGTH = 5;
     private static final int MAX_INFO_LENGTH = 2000;
     private static final int MAX_IMAGE_URL_LENGTH = 512;
-    private static final Set<String> EDITABLE_STATUSES = Set.of("PENDING", "REJECTED", "WAITING_SUPPLEMENT", "AI_CHECKING");
-    private static final Set<String> RESUBMITTABLE_STATUSES = Set.of("REJECTED", "WAITING_SUPPLEMENT");
+    private static final Set<String> EDITABLE_STATUSES = Set.of("DRAFT", "PENDING", "REJECTED", "WAITING_SUPPLEMENT", "AI_CHECKING");
+    /** DRAFT: "Lưu nháp sản phẩm" — gửi kiểm duyệt bằng API resubmit. */
+    private static final Set<String> RESUBMITTABLE_STATUSES = Set.of("DRAFT", "REJECTED", "WAITING_SUPPLEMENT");
+    private static final String STATUS_DRAFT = "DRAFT";
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
@@ -37,6 +39,7 @@ public class SellerProductService {
     private final AuctionRepository auctionRepository;
     private final UserRepository userRepository;
     private final AiImageCheckService aiImageCheckService;
+    private final AutoAuctionService autoAuctionService;
 
     public SellerProductService(
         ProductRepository productRepository,
@@ -46,7 +49,8 @@ public class SellerProductService {
         ProductModerationRepository productModerationRepository,
         AuctionRepository auctionRepository,
         UserRepository userRepository,
-        AiImageCheckService aiImageCheckService
+        AiImageCheckService aiImageCheckService,
+        AutoAuctionService autoAuctionService
     ) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
@@ -56,6 +60,7 @@ public class SellerProductService {
         this.auctionRepository = auctionRepository;
         this.userRepository = userRepository;
         this.aiImageCheckService = aiImageCheckService;
+        this.autoAuctionService = autoAuctionService;
     }
 
     @Transactional(readOnly = true)
@@ -122,6 +127,7 @@ public class SellerProductService {
                 SellerProductListItemDTO item = new SellerProductListItemDTO();
                 item.setProductId(product.getId());
                 item.setProductInformation(product.getProductInformation());
+                item.setProductName(ProductInfoFormat.parse(product.getProductInformation()).name());
                 item.setThumbnailUrl(productImages.isEmpty() ? null : productImages.get(0).getImageUrl());
                 item.setCategoryId(product.getCategoryId());
                 item.setCategoryName(categoryNameById.get(product.getCategoryId()));
@@ -145,10 +151,14 @@ public class SellerProductService {
 
     public SellerProductStatusDTO createProduct(SellerProductRequestDTO req) {
         User seller = getCurrentSeller();
-        String trimmedInfo = validateProductInformation(req.getProductInformation());
+        String trimmedInfo = resolveProductInformation(req);
         validateCategoryExists(req.getCategoryId());
         ProductCondition condition = validateCondition(req.getCondition());
         List<String> normalizedUrls = validateImageUrls(req.getImageUrls());
+        boolean draft = Boolean.TRUE.equals(req.getSaveAsDraft());
+        if (!draft && normalizedUrls.isEmpty()) {
+            throw new BadRequestServiceException("Cần ít nhất 1 ảnh thực tế để gửi thẩm định", ENTITY_NAME, "imagerequired");
+        }
 
         Product product = new Product();
         product.setSellerId(seller.getId());
@@ -160,12 +170,16 @@ public class SellerProductService {
         Product savedProduct = productRepository.save(product);
 
         List<ProductImage> savedImages = saveNewImagesAndAnalyze(savedProduct.getId(), normalizedUrls);
-        if (!savedImages.isEmpty()) {
+        if (draft) {
+            savedProduct.setApprovalStatus(STATUS_DRAFT);
+            savedProduct = productRepository.save(savedProduct);
+        } else if (!savedImages.isEmpty()) {
             Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(savedImages);
             String aiStatus = aiImageCheckService.computeAiCheckStatus(savedImages, latestAnalyses);
             applyApprovalStatusFromAiCheck(savedProduct, aiStatus);
             savedProduct = productRepository.save(savedProduct);
         }
+        autoAuctionService.apply(savedProduct.getId(), req.getAutoAuction());
 
         return new SellerProductStatusDTO(savedProduct.getId(), savedProduct.getApprovalStatus());
     }
@@ -193,7 +207,11 @@ public class SellerProductService {
             .map(mod -> new ProductModerationDTO(mod.getDecision(), mod.getNote(), mod.getCreatedAt(), mod.getAdminId()))
             .orElse(null);
 
-        Long linkedAuctionId = auctionRepository.findTopByProductIdOrderByIdDesc(productId).map(Auction::getId).orElse(null);
+        Long linkedAuctionId = auctionRepository
+            .findTopByProductIdOrderByIdDesc(productId)
+            .filter(a -> !AutoAuctionService.isAuto(a.getStatus()))
+            .map(Auction::getId)
+            .orElse(null);
 
         boolean canEdit = EDITABLE_STATUSES.contains(product.getApprovalStatus()) && linkedAuctionId == null;
         boolean canResubmit = RESUBMITTABLE_STATUSES.contains(product.getApprovalStatus());
@@ -212,6 +230,13 @@ public class SellerProductService {
         dto.setCanEdit(canEdit);
         dto.setCanResubmit(canResubmit);
         dto.setLinkedAuctionId(linkedAuctionId);
+        ProductInfoFormat.Parts parts = ProductInfoFormat.parse(product.getProductInformation());
+        dto.setProductName(parts.name());
+        dto.setBrand(parts.brand());
+        dto.setManufactureYear(parts.manufactureYear());
+        dto.setOrigin(parts.origin());
+        dto.setDescription(parts.description());
+        dto.setAutoAuction(autoAuctionService.describe(productId));
         return dto;
     }
 
@@ -219,7 +244,7 @@ public class SellerProductService {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
 
-        if (auctionRepository.existsByProductId(productId)) {
+        if (hasLinkedAuction(productId)) {
             throw new BadRequestServiceException("Không thể sửa sản phẩm đã gắn phiên đấu giá", ENTITY_NAME, "productlinkedauction");
         }
         if (!EDITABLE_STATUSES.contains(product.getApprovalStatus())) {
@@ -230,7 +255,7 @@ public class SellerProductService {
             );
         }
 
-        String trimmedInfo = validateProductInformation(req.getProductInformation());
+        String trimmedInfo = resolveProductInformation(req);
         validateCategoryExists(req.getCategoryId());
         ProductCondition condition = validateCondition(req.getCondition());
         List<String> normalizedUrls = validateImageUrls(req.getImageUrls());
@@ -244,9 +269,15 @@ public class SellerProductService {
         List<ProductImage> allImages = productImageRepository.findByProductIdOrderByIdAsc(product.getId());
         Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(allImages);
         String aiStatus = aiImageCheckService.computeAiCheckStatus(allImages, latestAnalyses);
-        applyApprovalStatusFromAiCheck(product, aiStatus);
+        if (Boolean.TRUE.equals(req.getSaveAsDraft()) || STATUS_DRAFT.equals(product.getApprovalStatus())) {
+            // Bản nháp chỉ được gửi kiểm duyệt qua API resubmit
+            product.setApprovalStatus(STATUS_DRAFT);
+        } else {
+            applyApprovalStatusFromAiCheck(product, aiStatus);
+        }
 
         Product saved = productRepository.save(product);
+        autoAuctionService.apply(saved.getId(), req.getAutoAuction());
         return new SellerProductStatusDTO(saved.getId(), saved.getApprovalStatus());
     }
 
@@ -254,7 +285,7 @@ public class SellerProductService {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
 
-        if (auctionRepository.existsByProductId(productId)) {
+        if (hasLinkedAuction(productId)) {
             throw new BadRequestServiceException(
                 "Không thể xóa ảnh của sản phẩm đã gắn phiên đấu giá",
                 ENTITY_NAME,
@@ -282,7 +313,7 @@ public class SellerProductService {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
 
-        if (auctionRepository.existsByProductId(productId)) {
+        if (hasLinkedAuction(productId)) {
             throw new BadRequestServiceException("Không thể xóa sản phẩm đã gắn phiên đấu giá", ENTITY_NAME, "productlinkedauction");
         }
 
@@ -296,6 +327,7 @@ public class SellerProductService {
         }
         productModerationRepository.deleteByProductId(productId);
         productModerationRepository.flush();
+        autoAuctionService.deleteForProduct(productId);
         productRepository.delete(product);
     }
 
@@ -311,6 +343,9 @@ public class SellerProductService {
             );
         }
 
+        if (STATUS_DRAFT.equals(product.getApprovalStatus()) && productImageRepository.findByProductIdOrderByIdAsc(productId).isEmpty()) {
+            throw new BadRequestServiceException("Cần ít nhất 1 ảnh thực tế để gửi thẩm định", ENTITY_NAME, "imagerequired");
+        }
         // Bảng product không có cột lưu ghi chú resubmit từ seller; bỏ qua req.getNote() và giữ nguyên lịch sử product_moderation
         product.setApprovalStatus("PENDING");
         Product saved = productRepository.save(product);
@@ -359,6 +394,30 @@ public class SellerProductService {
         return product;
     }
 
+    /** Phiên thật (không tính phiên tự động đang chờ sản phẩm được duyệt). */
+    private boolean hasLinkedAuction(Long productId) {
+        return auctionRepository
+            .findByProductIdIn(List.of(productId))
+            .stream()
+            .anyMatch(a -> !AutoAuctionService.isAuto(a.getStatus()));
+    }
+
+    /** Form mới gửi các trường có cấu trúc → đóng gói vào product_information; form cũ gửi productInformation. */
+    private String resolveProductInformation(SellerProductRequestDTO req) {
+        if (StringUtils.isBlank(req.getProductName())) {
+            return validateProductInformation(req.getProductInformation());
+        }
+        String name = req.getProductName().trim();
+        if (name.length() < 5 || name.length() > 200) {
+            throw new BadRequestServiceException("Tên sản phẩm phải từ 5 đến 200 ký tự", ENTITY_NAME, "invalidname");
+        }
+        String description = StringUtils.trimToEmpty(req.getDescription());
+        if (description.length() < 20 || description.length() > 3000) {
+            throw new BadRequestServiceException("Mô tả chi tiết phải từ 20 đến 3000 ký tự", ENTITY_NAME, "invaliddescription");
+        }
+        return ProductInfoFormat.compose(name, req.getBrand(), req.getManufactureYear(), req.getOrigin(), description);
+    }
+
     private String validateProductInformation(String info) {
         if (StringUtils.isBlank(info)) {
             throw new BadRequestServiceException("Thông tin sản phẩm không được để trống", ENTITY_NAME, "invalidinfo");
@@ -379,7 +438,7 @@ public class SellerProductService {
     private ProductCondition validateCondition(String conditionCode) {
         return ProductCondition.fromCode(conditionCode).orElseThrow(() ->
             new BadRequestServiceException(
-                "Tình trạng sản phẩm không hợp lệ. Chỉ chấp nhận NEW, LIKE_NEW, USED hoặc DAMAGED",
+                "Tình trạng sản phẩm không hợp lệ. Chỉ chấp nhận NEW, LIKE_NEW, USED hoặc ANTIQUE",
                 ENTITY_NAME,
                 "invalidcondition"
             )

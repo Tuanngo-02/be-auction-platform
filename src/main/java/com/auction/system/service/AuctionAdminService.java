@@ -53,6 +53,7 @@ public class AuctionAdminService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final AiImageCheckService aiImageCheckService;
+    private final AutoAuctionService autoAuctionService;
 
     public AuctionAdminService(
         ProductRepository productRepository,
@@ -70,7 +71,8 @@ public class AuctionAdminService {
         AuditLogRepository auditLogRepository,
         UserRepository userRepository,
         NotificationService notificationService,
-        AiImageCheckService aiImageCheckService
+        AiImageCheckService aiImageCheckService,
+        AutoAuctionService autoAuctionService
     ) {
         this.productRepository = productRepository;
         this.productImageRepository = productImageRepository;
@@ -88,6 +90,7 @@ public class AuctionAdminService {
         this.userRepository = userRepository;
         this.notificationService = notificationService;
         this.aiImageCheckService = aiImageCheckService;
+        this.autoAuctionService = autoAuctionService;
     }
 
     // ===================================================================== Overview
@@ -263,6 +266,10 @@ public class AuctionAdminService {
 
         p.setApprovalStatus("APPROVE".equals(normalized) ? "APPROVED" : "REJECTED");
         productRepository.save(p);
+        if ("APPROVE".equals(normalized)) {
+            // Phiên tự động (SEL-02) chuyển sang chờ xét duyệt phiên ngay khi sản phẩm được duyệt
+            autoAuctionService.activateForApprovedProduct(p.getId());
+        }
 
         writeAudit(admin.getId(), "PRODUCT_" + normalized + "#" + p.getId(), cleanReason);
         notificationService.notify(
