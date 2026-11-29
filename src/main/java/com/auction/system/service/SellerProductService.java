@@ -109,6 +109,12 @@ public class SellerProductService {
 
         Map<Long, ImageAnalysis> latestAnalysisByImageId = loadLatestAnalysisByImageId(allImages);
 
+        // Phiên mới nhất (id lớn nhất) của mỗi sản phẩm, lấy một lần cho cả trang
+        Map<Long, Auction> latestAuctionByProductId = auctionRepository
+            .findByProductIdIn(productIds)
+            .stream()
+            .collect(Collectors.toMap(Auction::getProductId, a -> a, (a, b) -> a.getId() > b.getId() ? a : b));
+
         List<SellerProductListItemDTO> items = products
             .stream()
             .map(product -> {
@@ -124,6 +130,12 @@ public class SellerProductService {
                 item.setApprovalStatus(product.getApprovalStatus());
                 item.setCreatedAt(product.getCreatedAt());
                 item.setImageCount(productImages.size());
+                Auction latestAuction = latestAuctionByProductId.get(product.getId());
+                if (latestAuction != null) {
+                    item.setAuctionId(latestAuction.getId());
+                    // Dữ liệu seed cũ dùng ENDED cho phiên đã kết thúc
+                    item.setAuctionStatus("ENDED".equals(latestAuction.getStatus()) ? "FINISHED" : latestAuction.getStatus());
+                }
                 return item;
             })
             .toList();

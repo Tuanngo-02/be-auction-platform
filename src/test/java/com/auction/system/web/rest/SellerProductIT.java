@@ -355,6 +355,12 @@ class SellerProductIT {
             .andExpect(jsonPath("$.data.linkedAuctionId").value(auction.getId().intValue()))
             .andExpect(jsonPath("$.data.canEdit").value(false));
 
+        mockMvc
+            .perform(get("/api/seller/products").param("size", "100"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[?(@.productId == " + product.getId() + ")].auctionId").value(auction.getId().intValue()))
+            .andExpect(jsonPath("$.data.items[?(@.productId == " + product.getId() + ")].auctionStatus").value("SCHEDULED"));
+
         SellerProductRequestDTO updateReq = new SellerProductRequestDTO();
         updateReq.setProductInformation("Cố gắng sửa sản phẩm đã gắn phiên đấu giá");
         updateReq.setCategoryId(categoryWatch.getId());
