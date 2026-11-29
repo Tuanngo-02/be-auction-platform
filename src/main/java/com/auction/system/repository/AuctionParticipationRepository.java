@@ -8,4 +8,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface AuctionParticipationRepository extends JpaRepository<AuctionParticipation, AuctionParticipationId> {
     boolean existsByAuctionId(Long auctionId);
+
+    boolean existsByAuctionIdAndBidderId(Long auctionId, Long bidderId);
 }

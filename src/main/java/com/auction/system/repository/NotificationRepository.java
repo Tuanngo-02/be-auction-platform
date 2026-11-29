@@ -1,6 +1,7 @@
 package com.auction.system.repository;
 
 import com.auction.system.domain.Notification;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -18,4 +19,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Notification n set n.isRead = true where n.recipientId = :recipientId and n.isRead = false")
     int markAllAsReadByRecipientId(@Param("recipientId") Long recipientId);
+
+    List<Notification> findByRecipientIdAndIsReadFalseAndContentStartingWith(Long recipientId, String contentPrefix);
+
+    List<Notification> findByRecipientIdAndContentStartingWithOrderByCreatedAtAscIdAsc(Long recipientId, String contentPrefix);
 }

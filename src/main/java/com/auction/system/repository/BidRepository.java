@@ -22,6 +22,8 @@ public interface BidRepository extends JpaRepository<Bid, Long> {
 
     boolean existsByAuctionId(Long auctionId);
 
+    boolean existsByAuctionIdAndBidderId(Long auctionId, Long bidderId);
+
     Page<Bid> findByAuctionIdOrderByPlacedAtDescIdDesc(Long auctionId, Pageable pageable);
 
     long countByAuctionIdAndValidityStatus(Long auctionId, String validityStatus);
