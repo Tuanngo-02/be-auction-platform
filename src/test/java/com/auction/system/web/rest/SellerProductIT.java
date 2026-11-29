@@ -118,7 +118,8 @@ class SellerProductIT {
             .andExpect(jsonPath("$.statusCode").value(200))
             .andExpect(jsonPath("$.data", hasSize(4)))
             .andExpect(jsonPath("$.data[0].code").value("NEW"))
-            .andExpect(jsonPath("$.data[0].label").value("Mới"));
+            .andExpect(jsonPath("$.data[0].label").value("Mới 100% nguyên hộp"))
+            .andExpect(jsonPath("$.data[3].code").value("ANTIQUE"));
     }
 
     @Test
@@ -354,6 +355,12 @@ class SellerProductIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.linkedAuctionId").value(auction.getId().intValue()))
             .andExpect(jsonPath("$.data.canEdit").value(false));
+
+        mockMvc
+            .perform(get("/api/seller/products").param("size", "100"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[?(@.productId == " + product.getId() + ")].auctionId").value(auction.getId().intValue()))
+            .andExpect(jsonPath("$.data.items[?(@.productId == " + product.getId() + ")].auctionStatus").value("SCHEDULED"));
 
         SellerProductRequestDTO updateReq = new SellerProductRequestDTO();
         updateReq.setProductInformation("Cố gắng sửa sản phẩm đã gắn phiên đấu giá");

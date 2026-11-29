@@ -69,7 +69,8 @@ class SellerProductServiceTest {
             productModerationRepository,
             auctionRepository,
             userRepository,
-            aiImageCheckService
+            aiImageCheckService,
+            new AutoAuctionService(auctionRepository)
         );
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
@@ -202,7 +203,11 @@ class SellerProductServiceTest {
     void updateProductRejectsLinkedAuctionAndNonEditableStatus() {
         Product linked = buildProduct(40L, SELLER_ID, "PENDING");
         when(productRepository.findById(40L)).thenReturn(Optional.of(linked));
-        when(auctionRepository.existsByProductId(40L)).thenReturn(true);
+        Auction activeAuction = new Auction();
+        activeAuction.setId(400L);
+        activeAuction.setProductId(40L);
+        activeAuction.setStatus("ACTIVE");
+        when(auctionRepository.findByProductIdIn(List.of(40L))).thenReturn(List.of(activeAuction));
 
         SellerProductRequestDTO req = new SellerProductRequestDTO();
         req.setProductInformation("Cập nhật sản phẩm hợp lệ");
@@ -213,7 +218,6 @@ class SellerProductServiceTest {
 
         Product approved = buildProduct(41L, SELLER_ID, "APPROVED");
         when(productRepository.findById(41L)).thenReturn(Optional.of(approved));
-        when(auctionRepository.existsByProductId(41L)).thenReturn(false);
 
         assertThatThrownBy(() -> sellerProductService.updateProduct(41L, req)).isInstanceOf(BadRequestServiceException.class);
     }
@@ -226,7 +230,6 @@ class SellerProductServiceTest {
         img.setProductId(50L);
 
         when(productRepository.findById(50L)).thenReturn(Optional.of(product));
-        when(auctionRepository.existsByProductId(50L)).thenReturn(false);
         when(productImageRepository.findByProductIdOrderByIdAsc(50L)).thenReturn(List.of(img));
 
         sellerProductService.deleteProduct(50L);

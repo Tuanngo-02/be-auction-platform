@@ -23,6 +23,8 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     Optional<Auction> findTopByProductIdOrderByIdDesc(Long productId);
 
+    List<Auction> findByProductIdIn(Collection<Long> productIds);
+
     boolean existsByProductIdAndStatusNotIn(Long productId, Collection<String> statuses);
 
     boolean existsByProductIdAndIdNotAndStatusNotIn(Long productId, Long id, Collection<String> statuses);

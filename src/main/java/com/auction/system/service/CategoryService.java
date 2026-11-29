@@ -30,7 +30,8 @@ public class CategoryService {
 
     public List<ProductConditionDTO> findAllConditions() {
         return Arrays.stream(ProductCondition.values())
-            .map(c -> new ProductConditionDTO(c.name(), c.getLabel()))
+            .filter(ProductCondition::isSelectable)
+            .map(c -> new ProductConditionDTO(c.name(), c.getLabel(), c.getDescription()))
             .toList();
     }
 }

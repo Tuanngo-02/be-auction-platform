@@ -10,6 +10,7 @@ public class SellerProductListItemDTO implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long productId;
+    private String productName;
     private String productInformation;
     private String thumbnailUrl;
     private Long categoryId;
@@ -19,6 +20,8 @@ public class SellerProductListItemDTO implements Serializable {
     private String approvalStatus;
     private Instant createdAt;
     private int imageCount;
+    private Long auctionId;
+    private String auctionStatus;
 
     public Long getProductId() {
         return productId;
@@ -98,5 +101,29 @@ public class SellerProductListItemDTO implements Serializable {
 
     public void setImageCount(int imageCount) {
         this.imageCount = imageCount;
+    }
+
+    public Long getAuctionId() {
+        return auctionId;
+    }
+
+    public void setAuctionId(Long auctionId) {
+        this.auctionId = auctionId;
+    }
+
+    public String getAuctionStatus() {
+        return auctionStatus;
+    }
+
+    public void setAuctionStatus(String auctionStatus) {
+        this.auctionStatus = auctionStatus;
+    }
+
+    public String getProductName() {
+        return productName;
+    }
+
+    public void setProductName(String productName) {
+        this.productName = productName;
     }
 }

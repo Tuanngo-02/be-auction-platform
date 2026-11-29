@@ -224,6 +224,19 @@ public class SellerAuctionService {
         productDTO.setCondition(product.getCondition());
         productDTO.setApprovalStatus(product.getApprovalStatus());
         productDTO.setImages(imageDTOs);
+        ProductInfoFormat.Parts parts = ProductInfoFormat.parse(product.getProductInformation());
+        productDTO.setProductName(parts.name());
+        productDTO.setBrand(parts.brand());
+        productDTO.setManufactureYear(parts.manufactureYear());
+        productDTO.setOrigin(parts.origin());
+        productDTO.setDescription(parts.description());
+        com.auction.system.domain.enumeration.ProductCondition.fromCode(product.getCondition()).ifPresent(c ->
+            productDTO.setConditionLabel(c.getLabel())
+        );
+        productDTO.setSellerId(seller.getId());
+        productDTO.setSellerName(StringUtils.defaultIfBlank(seller.getFullName(), seller.getLogin()));
+        productDTO.setSellerVerificationStatus(seller.getSellerVerificationStatus());
+        productDTO.setSellerReputation(seller.getReputation());
 
         AuctionModerationDTO latestModeration = auctionModerationRepository
             .findTopByAuctionIdOrderByCreatedAtDescIdDesc(auctionId)
@@ -456,7 +469,7 @@ public class SellerAuctionService {
     }
 
     private boolean canDelete(Auction auction) {
-        if (!STATUS_DRAFT.equalsIgnoreCase(auction.getStatus())) {
+        if (!STATUS_DRAFT.equalsIgnoreCase(auction.getStatus()) && !AutoAuctionService.isAuto(auction.getStatus())) {
             return false;
         }
         Long auctionId = auction.getId();
