@@ -22,6 +22,10 @@ public class AuctionOrder implements Serializable {
     @Column(name = "auction_id", nullable = false, unique = true)
     private Long auctionId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "auction_id", insertable = false, updatable = false)
+    private Auction auction;
+
     @Column(name = "address_id")
     private Long addressId;
 
@@ -47,6 +51,10 @@ public class AuctionOrder implements Serializable {
 
     public void setAuctionId(Long auctionId) {
         this.auctionId = auctionId;
+    }
+
+    public Auction getAuction() {
+        return auction;
     }
 
     public Long getAddressId() {

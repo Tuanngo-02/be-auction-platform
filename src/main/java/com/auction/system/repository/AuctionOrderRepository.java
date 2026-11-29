@@ -1,13 +1,35 @@
 package com.auction.system.repository;
 
 import com.auction.system.domain.AuctionOrder;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface AuctionOrderRepository extends JpaRepository<AuctionOrder, Long> {
+public interface AuctionOrderRepository extends JpaRepository<AuctionOrder, Long>, JpaSpecificationExecutor<AuctionOrder> {
     boolean existsByAuctionId(Long auctionId);
 
     Optional<AuctionOrder> findByAuctionId(Long auctionId);
+
+    @Query(
+        """
+        SELECT o FROM AuctionOrder o
+        JOIN o.auction a
+        JOIN a.product p
+        WHERE p.sellerId = :sellerId
+          AND o.createdAt >= :from
+          AND o.createdAt < :to
+        ORDER BY o.createdAt DESC, o.id DESC
+        """
+    )
+    List<AuctionOrder> findBySellerIdAndCreatedAtRange(
+        @Param("sellerId") Long sellerId,
+        @Param("from") Instant from,
+        @Param("to") Instant to
+    );
 }
