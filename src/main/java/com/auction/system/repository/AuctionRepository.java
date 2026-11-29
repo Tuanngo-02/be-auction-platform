@@ -1,10 +1,14 @@
 package com.auction.system.repository;
 
 import com.auction.system.domain.Auction;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -16,4 +20,26 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
     boolean existsByProductIdAndStatusNotIn(Long productId, Collection<String> statuses);
 
     boolean existsByProductIdAndIdNotAndStatusNotIn(Long productId, Long id, Collection<String> statuses);
+
+    @Query(
+        """
+        SELECT a FROM Auction a
+        JOIN a.product p
+        WHERE p.sellerId = :sellerId
+          AND a.startAt >= :from
+          AND a.startAt < :to
+        """
+    )
+    List<Auction> findBySellerIdAndStartAtRange(@Param("sellerId") Long sellerId, @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query(
+        """
+        SELECT a FROM Auction a
+        JOIN a.product p
+        WHERE p.sellerId = :sellerId
+          AND a.endAt >= :from
+          AND a.endAt < :to
+        """
+    )
+    List<Auction> findBySellerIdAndEndAtRange(@Param("sellerId") Long sellerId, @Param("from") Instant from, @Param("to") Instant to);
 }
