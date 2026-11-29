@@ -131,9 +131,18 @@ public class UserComplaintService {
         }
 
         String normalizedFilter = StringUtils.isBlank(status) ? null : normalizeUpper(status);
+        List<Notification> userComplaintNotifications =
+            notificationRepository.findByRecipientIdAndContentStartingWithOrderByCreatedAtAscIdAsc(
+                currentUser.getId(),
+                ComplaintNotificationFormat.PREFIX_START
+            );
         List<ComplaintWithStatus> filtered = new ArrayList<>();
         for (Complaint complaint : allComplaints) {
-            String derivedStatus = deriveStatus(complaint, latestDisputeByComplaintId.get(complaint.getId()));
+            String derivedStatus = ComplaintStatusResolver.resolve(
+                complaint,
+                latestDisputeByComplaintId.get(complaint.getId()),
+                userComplaintNotifications
+            );
             if (normalizedFilter == null || normalizedFilter.equals(derivedStatus)) {
                 filtered.add(new ComplaintWithStatus(complaint, derivedStatus));
             }
@@ -186,13 +195,13 @@ public class UserComplaintService {
         }
 
         Dispute dispute = disputeRepository.findTopByComplaintIdOrderByCreatedAtDescIdDesc(complaintId).orElse(null);
-        String derivedStatus = deriveStatus(complaint, dispute);
 
         String prefix = ComplaintNotificationFormat.prefix(complaintId);
         List<Notification> relatedNotifications = notificationRepository.findByRecipientIdAndContentStartingWithOrderByCreatedAtAscIdAsc(
             currentUser.getId(),
             prefix
         );
+        String derivedStatus = ComplaintStatusResolver.resolve(complaint, dispute, relatedNotifications);
 
         List<ComplaintNotificationItemDTO> responses = new ArrayList<>();
         List<ComplaintNotificationItemDTO> evidenceRequests = new ArrayList<>();
@@ -228,13 +237,7 @@ public class UserComplaintService {
     }
 
     public static String deriveStatus(Complaint complaint, Dispute dispute) {
-        if (dispute != null && StringUtils.isNotBlank(dispute.getResolution())) {
-            return STATUS_RESOLVED;
-        }
-        if (complaint.getSupportAdminId() != null) {
-            return STATUS_IN_PROGRESS;
-        }
-        return STATUS_PENDING;
+        return ComplaintStatusResolver.resolve(complaint, dispute, List.of());
     }
 
     private void validateOrderParticipant(AuctionOrder order, Long userId) {
