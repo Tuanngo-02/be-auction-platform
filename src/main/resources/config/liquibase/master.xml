@@ -21,6 +21,7 @@
     <include file="config/liquibase/changelog/20261129000007_seller_order_seed_data.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261129000008_notification_seed_data.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261129000009_user_dispute_review_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000010_auction_admin_seed_data.xml" relativeToChangelogFile="false"/>
     <!-- jhipster-needle-liquibase-add-changelog - JHipster will add liquibase changelogs here -->
     <!-- jhipster-needle-liquibase-add-constraints-changelog - JHipster will add liquibase constraints changelogs here -->
     <!-- jhipster-needle-liquibase-add-incremental-changelog - JHipster will add incremental liquibase changelogs here -->
