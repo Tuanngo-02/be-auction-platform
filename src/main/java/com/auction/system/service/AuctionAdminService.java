@@ -54,6 +54,8 @@ public class AuctionAdminService {
     private final NotificationService notificationService;
     private final AiImageCheckService aiImageCheckService;
     private final AutoAuctionService autoAuctionService;
+    private final ComplaintRepository complaintRepository;
+    private final DisputeRepository disputeRepository;
 
     public AuctionAdminService(
         ProductRepository productRepository,
@@ -72,7 +74,9 @@ public class AuctionAdminService {
         UserRepository userRepository,
         NotificationService notificationService,
         AiImageCheckService aiImageCheckService,
-        AutoAuctionService autoAuctionService
+        AutoAuctionService autoAuctionService,
+        ComplaintRepository complaintRepository,
+        DisputeRepository disputeRepository
     ) {
         this.productRepository = productRepository;
         this.productImageRepository = productImageRepository;
@@ -91,6 +95,8 @@ public class AuctionAdminService {
         this.notificationService = notificationService;
         this.aiImageCheckService = aiImageCheckService;
         this.autoAuctionService = autoAuctionService;
+        this.complaintRepository = complaintRepository;
+        this.disputeRepository = disputeRepository;
     }
 
     // ===================================================================== Overview
@@ -173,6 +179,7 @@ public class AuctionAdminService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("productId", p.getId());
             row.put("productInformation", p.getProductInformation());
+            row.put("productName", ProductInfoFormat.parse(p.getProductInformation()).name());
             row.put("thumbnailUrl", ctx.thumbnail(p.getId()));
             row.put("categoryName", ctx.categoryName(p.getCategoryId()));
             row.put("condition", p.getCondition());
@@ -193,20 +200,14 @@ public class AuctionAdminService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("productId", p.getId());
         data.put("productInformation", p.getProductInformation());
+        putProductInfo(data, p);
+        data.put("categoryId", p.getCategoryId());
         data.put("categoryName", ctx.categoryName(p.getCategoryId()));
-        data.put("condition", p.getCondition());
         data.put("approvalStatus", p.getApprovalStatus());
         data.put("aiCheckStatus", ctx.aiStatus(p.getId()));
         data.put("createdAt", p.getCreatedAt());
-
-        Map<String, Object> seller = new LinkedHashMap<>();
-        userRepository.findById(p.getSellerId()).ifPresent(u -> {
-            seller.put("sellerId", u.getId());
-            seller.put("fullName", displayName(u));
-            seller.put("email", u.getEmail());
-            seller.put("reputation", u.getReputation());
-        });
-        data.put("seller", seller);
+        data.put("seller", sellerProfile(p.getSellerId()));
+        data.put("proposedAuction", proposedAuction(p.getId()));
 
         List<Map<String, Object>> images = new ArrayList<>();
         for (ProductImage img : ctx.images(p.getId())) {
@@ -332,6 +333,7 @@ public class AuctionAdminService {
             row.put("auctionId", a.getId());
             row.put("productId", a.getProductId());
             row.put("productInformation", p == null ? null : p.getProductInformation());
+            row.put("productName", p == null ? null : ProductInfoFormat.parse(p.getProductInformation()).name());
             row.put("thumbnailUrl", ctx.thumbnail(a.getProductId()));
             row.put("sellerId", p == null ? null : p.getSellerId());
             row.put("sellerName", p == null ? null : userName(p.getSellerId()));
@@ -361,6 +363,11 @@ public class AuctionAdminService {
         data.put("currentPrice", currentPrice(a));
         data.put("bidCount", bidRepository.countByAuctionIdAndValidityStatus(a.getId(), VALID));
         data.put("bidderCount", bidRepository.countDistinctBidderIdByAuctionIdAndValidityStatus(a.getId(), VALID));
+        data.put("auctionType", "ENGLISH");
+        data.put(
+            "durationHours",
+            a.getStartAt() == null || a.getEndAt() == null ? null : Duration.between(a.getStartAt(), a.getEndAt()).toHours()
+        );
 
         Map<String, Object> product = new LinkedHashMap<>();
         Map<String, Object> seller = new LinkedHashMap<>();
@@ -368,7 +375,10 @@ public class AuctionAdminService {
             ProductContext ctx = loadProductContext(List.of(p));
             product.put("productId", p.getId());
             product.put("productInformation", p.getProductInformation());
+            putProductInfo(product, p);
             product.put("approvalStatus", p.getApprovalStatus());
+            product.put("aiCheckStatus", ctx.aiStatus(p.getId()));
+            product.put("categoryId", p.getCategoryId());
             product.put("categoryName", ctx.categoryName(p.getCategoryId()));
             product.put(
                 "images",
@@ -378,8 +388,8 @@ public class AuctionAdminService {
                     .map(i -> Map.<String, Object>of("imageId", i.getId(), "imageUrl", i.getImageUrl()))
                     .toList()
             );
-            seller.put("sellerId", p.getSellerId());
-            seller.put("fullName", userName(p.getSellerId()));
+            seller.putAll(sellerProfile(p.getSellerId()));
+            data.put("scheduleConflicts", scheduleConflicts(a, p.getCategoryId()));
         }
         data.put("product", product);
         data.put("seller", seller);
@@ -995,6 +1005,150 @@ public class AuctionAdminService {
     private User currentUser() {
         String login = SecurityUtils.getCurrentUserLogin().orElseThrow(() -> new AccessDeniedException("Bạn chưa đăng nhập"));
         return userRepository.findOneByLogin(login).orElseThrow(() -> new AccessDeniedException("Tài khoản không tồn tại"));
+    }
+
+    // ===================================================================== Detail helpers
+
+    /** Tách product_information (định dạng SEL-02) thành các trường có cấu trúc. */
+    private static void putProductInfo(Map<String, Object> target, Product p) {
+        ProductInfoFormat.Parts parts = ProductInfoFormat.parse(p.getProductInformation());
+        target.put("productName", parts.name());
+        target.put("brand", parts.brand());
+        target.put("manufactureYear", parts.manufactureYear());
+        target.put("origin", parts.origin());
+        target.put("description", parts.description());
+        target.put("condition", p.getCondition());
+        com.auction.system.domain.enumeration.ProductCondition.fromCode(p.getCondition()).ifPresent(c -> {
+            target.put("conditionLabel", c.getLabel());
+            target.put("conditionDescription", c.getDescription());
+        });
+    }
+
+    /** Cấu trúc tài chính đề xuất: phiên tự động (SEL-02) hoặc phiên gần nhất gắn với sản phẩm. */
+    private Map<String, Object> proposedAuction(Long productId) {
+        Map<String, Object> auto = autoAuctionService.describe(productId);
+        if (auto != null) {
+            Map<String, Object> m = new LinkedHashMap<>(auto);
+            m.put("source", "AUTO");
+            return m;
+        }
+        return auctionRepository
+            .findTopByProductIdOrderByIdDesc(productId)
+            .map(a -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("auctionId", a.getId());
+                m.put("auctionType", "ENGLISH");
+                m.put("startingPrice", a.getStartingPrice());
+                m.put("reservePrice", a.getReservePrice());
+                m.put("bidIncrement", a.getBidIncrement());
+                m.put(
+                    "durationHours",
+                    a.getStartAt() == null || a.getEndAt() == null ? null : Duration.between(a.getStartAt(), a.getEndAt()).toHours()
+                );
+                m.put("startMode", "SCHEDULED");
+                m.put("startAt", a.getStartAt());
+                m.put("status", normalizeStatus(a.getStatus()));
+                m.put("source", "AUCTION");
+                return m;
+            })
+            .orElse(null);
+    }
+
+    /** Hồ sơ uy tín người bán, tính từ dữ liệu sẵn có (phiên, đơn hàng, khiếu nại). */
+    private Map<String, Object> sellerProfile(Long sellerId) {
+        Map<String, Object> seller = new LinkedHashMap<>();
+        if (sellerId == null) {
+            return seller;
+        }
+        seller.put("sellerId", sellerId);
+        userRepository.findById(sellerId).ifPresent(u -> {
+            seller.put("fullName", displayName(u));
+            seller.put("email", u.getEmail());
+            seller.put("phone", u.getPhone());
+            seller.put("reputation", u.getReputation());
+            seller.put("sellerVerificationStatus", u.getSellerVerificationStatus());
+        });
+        Set<Long> productIds = productRepository
+            .findAll()
+            .stream()
+            .filter(p -> sellerId.equals(p.getSellerId()))
+            .map(Product::getId)
+            .collect(Collectors.toSet());
+        List<Auction> auctions = productIds.isEmpty()
+            ? List.of()
+            : auctionRepository
+                  .findByProductIdIn(productIds)
+                  .stream()
+                  .filter(a -> !AutoAuctionService.isAuto(a.getStatus()))
+                  .toList();
+        Set<Long> auctionIds = auctions.stream().map(Auction::getId).collect(Collectors.toSet());
+        List<AuctionOrder> orders = auctionOrderRepository
+            .findAll()
+            .stream()
+            .filter(o -> auctionIds.contains(o.getAuctionId()))
+            .toList();
+        long completed = orders
+            .stream()
+            .filter(o -> "COMPLETED".equalsIgnoreCase(o.getOrderStatus()))
+            .count();
+        Set<Long> orderIds = orders.stream().map(AuctionOrder::getId).collect(Collectors.toSet());
+        List<Complaint> complaints = complaintRepository
+            .findAll()
+            .stream()
+            .filter(c -> auctionIds.contains(c.getAuctionId()) || orderIds.contains(c.getOrderId()))
+            .toList();
+        Set<Long> resolvedComplaints = complaints.isEmpty()
+            ? Set.of()
+            : disputeRepository
+                  .findByComplaintIdInOrderByCreatedAtDescIdDesc(complaints.stream().map(Complaint::getId).toList())
+                  .stream()
+                  .filter(d -> StringUtils.isNotBlank(d.getResolution()))
+                  .map(Dispute::getComplaintId)
+                  .collect(Collectors.toSet());
+
+        seller.put("productCount", productIds.size());
+        seller.put("auctionCount", auctions.size());
+        seller.put("successfulAuctions", orders.size());
+        seller.put("completedOrders", completed);
+        seller.put("completionRate", orders.isEmpty() ? null : Math.round((completed * 1000.0) / orders.size()) / 10.0);
+        seller.put(
+            "openComplaints",
+            complaints
+                .stream()
+                .filter(c -> !resolvedComplaints.contains(c.getId()))
+                .count()
+        );
+        return seller;
+    }
+
+    /** Các phiên khác cùng danh mục có khung thời gian chồng lấn (đang chờ duyệt / đã lên lịch / đang chạy). */
+    private List<Map<String, Object>> scheduleConflicts(Auction a, Long categoryId) {
+        if (a.getStartAt() == null || a.getEndAt() == null || categoryId == null) {
+            return List.of();
+        }
+        Set<String> live = Set.of("PENDING_REVIEW", "SCHEDULED", "ACTIVE", "PAUSED");
+        Set<Long> sameCategory = productRepository
+            .findAll()
+            .stream()
+            .filter(p -> categoryId.equals(p.getCategoryId()))
+            .map(Product::getId)
+            .collect(Collectors.toSet());
+        return auctionRepository
+            .findByProductIdIn(sameCategory)
+            .stream()
+            .filter(o -> !o.getId().equals(a.getId()))
+            .filter(o -> live.contains(normalizeStatus(o.getStatus())))
+            .filter(o -> o.getStartAt() != null && o.getEndAt() != null)
+            .filter(o -> o.getStartAt().isBefore(a.getEndAt()) && o.getEndAt().isAfter(a.getStartAt()))
+            .map(o -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("auctionId", o.getId());
+                m.put("startAt", o.getStartAt());
+                m.put("endAt", o.getEndAt());
+                m.put("status", normalizeStatus(o.getStatus()));
+                return m;
+            })
+            .toList();
     }
 
     private static BadRequestServiceException bad(String message, String key) {
