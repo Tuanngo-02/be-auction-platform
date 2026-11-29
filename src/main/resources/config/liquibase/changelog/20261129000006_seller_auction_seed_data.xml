@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261129000006-1" author="antigravity" context="dev">
+        <!-- Bổ sung ROLE_BIDDER cho tài khoản seller mẫu (id 3) để truy cập cổng Seller từ UI -->
+        <insert tableName="jhi_user_authority">
+            <column name="user_id" valueNumeric="3"/>
+            <column name="authority_name" value="ROLE_BIDDER"/>
+        </insert>
+
+        <!-- Sản phẩm APPROVED cho các phiên đấu giá mẫu của seller id 3 (id >= 1000) -->
+        <insert tableName="product">
+            <column name="id" valueNumeric="1001"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="1"/>
+            <column name="product_information" value="Đồng hồ Tissot Le Locle Automatic 39mm Chính Hãng Fullbox"/>
+            <column name="condition" value="LIKE_NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+        </insert>
+        <insert tableName="product">
+            <column name="id" valueNumeric="1002"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="2"/>
+            <column name="product_information" value="Tranh sơn mài Hạ Long thủ công khung gỗ gụ 60x90cm"/>
+            <column name="condition" value="NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+        </insert>
+        <insert tableName="product">
+            <column name="id" valueNumeric="1003"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="3"/>
+            <column name="product_information" value="Máy ảnh Sony A7 IV Body kèm ống kính 24-70mm f/2.8 GM"/>
+            <column name="condition" value="LIKE_NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+        </insert>
+        <insert tableName="product">
+            <column name="id" valueNumeric="1004"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="1"/>
+            <column name="product_information" value="Đồng hồ Omega Speedmaster Moonwatch Professional 42mm"/>
+            <column name="condition" value="NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+        </insert>
+        <insert tableName="product">
+            <column name="id" valueNumeric="1005"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="2"/>
+            <column name="product_information" value="Tượng đồng phong thủy Đúc Thủ Công Ý Yên phiên bản giới hạn"/>
+            <column name="condition" value="NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+        </insert>
+
+        <!-- Ảnh sản phẩm và kết quả phân tích ảnh -->
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="1001"/>
+            <column name="product_id" valueNumeric="1001"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Tissot+Le+Locle"/>
+        </insert>
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="1002"/>
+            <column name="product_id" valueNumeric="1002"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Tranh+Son+Mai"/>
+        </insert>
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="1003"/>
+            <column name="product_id" valueNumeric="1003"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Sony+A7+IV"/>
+        </insert>
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="1004"/>
+            <column name="product_id" valueNumeric="1004"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Omega+Speedmaster"/>
+        </insert>
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="1005"/>
+            <column name="product_id" valueNumeric="1005"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Tuong+Dong+Y+Yen"/>
+        </insert>
+
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="1001"/>
+            <column name="image_id" valueNumeric="1001"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="1002"/>
+            <column name="image_id" valueNumeric="1002"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="1003"/>
+            <column name="image_id" valueNumeric="1003"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="1004"/>
+            <column name="image_id" valueNumeric="1004"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="1005"/>
+            <column name="image_id" valueNumeric="1005"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+
+        <!-- 5 phiên đấu giá mẫu cho seller id 3: DRAFT, PENDING_REVIEW, REJECTED, ACTIVE, FINISHED -->
+        <insert tableName="auction">
+            <column name="id" valueNumeric="1001"/>
+            <column name="product_id" valueNumeric="1001"/>
+            <column name="starting_price" valueNumeric="5000000"/>
+            <column name="reserve_price" valueNumeric="7000000"/>
+            <column name="bid_increment" valueNumeric="200000"/>
+            <column name="start_at" value="2026-12-10 08:00:00"/>
+            <column name="end_at" value="2026-12-20 20:00:00"/>
+            <column name="status" value="DRAFT"/>
+        </insert>
+        <insert tableName="auction">
+            <column name="id" valueNumeric="1002"/>
+            <column name="product_id" valueNumeric="1002"/>
+            <column name="starting_price" valueNumeric="8000000"/>
+            <column name="reserve_price" valueNumeric="12000000"/>
+            <column name="bid_increment" valueNumeric="500000"/>
+            <column name="start_at" value="2026-12-12 08:00:00"/>
+            <column name="end_at" value="2026-12-22 20:00:00"/>
+            <column name="status" value="PENDING_REVIEW"/>
+        </insert>
+        <insert tableName="auction">
+            <column name="id" valueNumeric="1003"/>
+            <column name="product_id" valueNumeric="1003"/>
+            <column name="starting_price" valueNumeric="15000000"/>
+            <column name="reserve_price" valueNumeric="20000000"/>
+            <column name="bid_increment" valueNumeric="500000"/>
+            <column name="start_at" value="2026-12-15 08:00:00"/>
+            <column name="end_at" value="2026-12-25 20:00:00"/>
+            <column name="status" value="REJECTED"/>
+        </insert>
+        <insert tableName="auction">
+            <column name="id" valueNumeric="1004"/>
+            <column name="product_id" valueNumeric="1004"/>
+            <column name="starting_price" valueNumeric="20000000"/>
+            <column name="reserve_price" valueNumeric="30000000"/>
+            <column name="bid_increment" valueNumeric="1000000"/>
+            <column name="start_at" value="2026-11-28 08:00:00"/>
+            <column name="end_at" value="2026-12-31 20:00:00"/>
+            <column name="status" value="ACTIVE"/>
+        </insert>
+        <insert tableName="auction">
+            <column name="id" valueNumeric="1005"/>
+            <column name="product_id" valueNumeric="1005"/>
+            <column name="starting_price" valueNumeric="12000000"/>
+            <column name="reserve_price" valueNumeric="15000000"/>
+            <column name="bid_increment" valueNumeric="500000"/>
+            <column name="start_at" value="2026-11-01 08:00:00"/>
+            <column name="end_at" value="2026-11-15 20:00:00"/>
+            <column name="status" value="FINISHED"/>
+        </insert>
+
+        <!-- Lịch sử kiểm duyệt cho phiên REJECTED (1003) và ACTIVE (1004) -->
+        <insert tableName="auction_moderation">
+            <column name="id" valueNumeric="1001"/>
+            <column name="auction_id" valueNumeric="1003"/>
+            <column name="admin_id" valueNumeric="1"/>
+            <column name="action_type" value="REJECT"/>
+            <column name="created_at" value="2026-11-28 10:00:00"/>
+        </insert>
+        <insert tableName="auction_moderation">
+            <column name="id" valueNumeric="1002"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="admin_id" valueNumeric="1"/>
+            <column name="action_type" value="APPROVE"/>
+            <column name="created_at" value="2026-11-27 10:00:00"/>
+        </insert>
+
+        <!-- Tham gia đấu giá cho bidder id 4 và 5 ở phiên ACTIVE (1004) và FINISHED (1005) -->
+        <insert tableName="auction_participation">
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="eligibility_status" value="ELIGIBLE"/>
+        </insert>
+        <insert tableName="auction_participation">
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="eligibility_status" value="ELIGIBLE"/>
+        </insert>
+        <insert tableName="auction_participation">
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="eligibility_status" value="ELIGIBLE"/>
+        </insert>
+        <insert tableName="auction_participation">
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="eligibility_status" value="ELIGIBLE"/>
+        </insert>
+
+        <!-- 6 lượt đặt giá cho phiên ACTIVE (1004) từ bidder 4 và 5 -->
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1001"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="21000000"/>
+            <column name="placed_at" value="2026-11-28 09:00:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1002"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="bid_amount" valueNumeric="22000000"/>
+            <column name="placed_at" value="2026-11-28 10:15:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1003"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="23500000"/>
+            <column name="placed_at" value="2026-11-28 11:30:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1004"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="bid_amount" valueNumeric="25000000"/>
+            <column name="placed_at" value="2026-11-28 14:00:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1005"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="26500000"/>
+            <column name="placed_at" value="2026-11-28 16:45:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1006"/>
+            <column name="auction_id" valueNumeric="1004"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="bid_amount" valueNumeric="28000000"/>
+            <column name="placed_at" value="2026-11-29 08:30:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+
+        <!-- Đặt giá, kết quả và đơn hàng cho phiên FINISHED (1005) -->
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1007"/>
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="bidder_id" valueNumeric="5"/>
+            <column name="bid_amount" valueNumeric="13000000"/>
+            <column name="placed_at" value="2026-11-05 09:00:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1008"/>
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="14500000"/>
+            <column name="placed_at" value="2026-11-10 15:00:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="1009"/>
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="16000000"/>
+            <column name="placed_at" value="2026-11-14 19:30:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+
+        <insert tableName="auction_result">
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="winning_bid_id" valueNumeric="1009"/>
+        </insert>
+
+        <insert tableName="orders">
+            <column name="id" valueNumeric="1001"/>
+            <column name="auction_id" valueNumeric="1005"/>
+            <column name="address_id" valueNumeric="3"/>
+            <column name="order_status" value="PAID"/>
+            <column name="created_at" value="2026-11-15 20:05:00"/>
+        </insert>
+    </changeSet>
+
+    <!-- Đồng bộ lại sequence cho PostgreSQL sau khi insert ID mẫu >= 1000 -->
+    <changeSet id="20261129000006-2" author="antigravity" context="dev" dbms="postgresql">
+        <sql>
+            SELECT setval(pg_get_serial_sequence('product', 'id'), COALESCE((SELECT MAX(id) FROM product), 1));
+            SELECT setval(pg_get_serial_sequence('product_image', 'id'), COALESCE((SELECT MAX(id) FROM product_image), 1));
+            SELECT setval(pg_get_serial_sequence('image_analysis', 'id'), COALESCE((SELECT MAX(id) FROM image_analysis), 1));
+            SELECT setval(pg_get_serial_sequence('auction', 'id'), COALESCE((SELECT MAX(id) FROM auction), 1));
+            SELECT setval(pg_get_serial_sequence('auction_moderation', 'id'), COALESCE((SELECT MAX(id) FROM auction_moderation), 1));
+            SELECT setval(pg_get_serial_sequence('bid', 'id'), COALESCE((SELECT MAX(id) FROM bid), 1));
+            SELECT setval(pg_get_serial_sequence('orders', 'id'), COALESCE((SELECT MAX(id) FROM orders), 1));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>
