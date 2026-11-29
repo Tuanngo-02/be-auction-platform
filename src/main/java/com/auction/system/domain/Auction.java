@@ -23,6 +23,10 @@ public class Auction implements Serializable {
     @Column(name = "product_id", nullable = false)
     private Long productId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", insertable = false, updatable = false)
+    private Product product;
+
     @NotNull
     @Column(name = "starting_price", precision = 21, scale = 2, nullable = false)
     private BigDecimal startingPrice;
@@ -61,6 +65,10 @@ public class Auction implements Serializable {
 
     public void setProductId(Long productId) {
         this.productId = productId;
+    }
+
+    public Product getProduct() {
+        return product;
     }
 
     public BigDecimal getStartingPrice() {
