@@ -27,9 +27,7 @@ Frontend nằm ở repo riêng: [`fe-auction-platform`](https://github.com/Tuann
 
 ## Video giới thiệu
 
-https://github.com/Tuanngo-02/be-auction-platform/raw/dev/docs/media/auction-intro.mp4
-
-▶ [Xem video giới thiệu (30 giây)](docs/media/auction-intro.mp4)
+<video src="https://raw.githubusercontent.com/Tuanngo-02/be-auction-platform/dev/docs/media/auction-intro.mp4" controls width="100%"></video>
 
 ## Tính năng chính
 
