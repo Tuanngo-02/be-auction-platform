@@ -4,17 +4,23 @@ import com.auction.system.domain.*;
 import com.auction.system.repository.*;
 import com.auction.system.security.SecurityUtils;
 import com.auction.system.service.dto.PageResponseDTO;
+import com.auction.system.service.dto.SepayWebhookDTO;
 import com.auction.system.service.payment.PaymentGateway;
 import com.auction.system.service.payment.SandboxPaymentGateway;
+import com.auction.system.service.payment.SepayPaymentGateway;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.security.SecureRandom;
 import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -88,7 +94,19 @@ public class WalletService {
         List.of(TYPE_REFUND)
     );
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final DateTimeFormatter REF_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final Logger LOG = LoggerFactory.getLogger(WalletService.class);
+
+    /**
+     * Mã nạp tiền = tiền tố + 8 ký tự chữ/số, khớp "Cấu trúc mã thanh toán" trên SePay (tiền tố NAP, hậu tố 6–8 ký tự
+     * số và chữ). Không có dấu gạch vì ngân hàng thường bỏ ký tự đặc biệt khỏi nội dung chuyển khoản.
+     */
+    public static final String TOPUP_CODE_PREFIX = "NAP";
+    private static final int TOPUP_CODE_SUFFIX_LENGTH = 8;
+    private static final char[] TOPUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
+    private static final Pattern TOPUP_CODE_IN_CONTENT = Pattern.compile(
+        "(?i)" + TOPUP_CODE_PREFIX + "[A-Z0-9]{" + TOPUP_CODE_SUFFIX_LENGTH + "}"
+    );
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository transactionRepository;
@@ -205,7 +223,7 @@ public class WalletService {
         tx.setAmount(value);
         tx.setStatus(STATUS_PENDING);
         tx.setGateway(gateway.code());
-        tx.setReferenceCode(newReference("TOP"));
+        tx.setReferenceCode(newTopupCode());
         tx.setDescription("Nạp tiền vào ví qua " + gateway.displayName());
         tx = transactionRepository.save(tx);
 
@@ -257,6 +275,99 @@ public class WalletService {
         return topupView(tx, wallet, user.getId());
     }
 
+    /**
+     * Webhook SePay: cộng tiền cho giao dịch nạp tương ứng với mã thanh toán trong nội dung chuyển khoản.
+     * <ul>
+     *   <li>Chỉ xử lý tiền vào ({@code transferType = in}); bỏ qua giao dịch không có mã NAP hoặc mã không tồn tại.</li>
+     *   <li>Idempotent: khóa giao dịch nạp (PESSIMISTIC_WRITE) và chỉ cộng khi đang PENDING, nên SePay gửi lại cùng
+     *   {@code id} nhiều lần cũng không cộng trùng.</li>
+     *   <li>Số tiền cộng là số tiền thực nhận ({@code transferAmount}); nếu khác số tiền yêu cầu thì cập nhật lại và ghi chú.</li>
+     * </ul>
+     * Trả về {@code true} nếu đã cộng tiền ở lần gọi này.
+     */
+    @Transactional
+    public boolean handleSepayWebhook(SepayWebhookDTO payload) {
+        if (payload == null || !"in".equalsIgnoreCase(StringUtils.trimToEmpty(payload.transferType()))) {
+            return false;
+        }
+        String code = resolveTopupCode(payload);
+        if (code == null) {
+            LOG.info("SePay webhook id={} has no top-up code, ignored (content='{}')", payload.id(), payload.content());
+            return false;
+        }
+        BigDecimal received = payload.transferAmount();
+        if (received == null || received.signum() <= 0) {
+            LOG.warn("SePay webhook id={} for {} has invalid amount {}", payload.id(), code, received);
+            return false;
+        }
+        Optional<WalletTransaction> found = transactionRepository.findByReferenceCodeForUpdate(code);
+        if (found.isEmpty() || !TYPE_TOPUP.equals(found.get().getTransactionType())) {
+            LOG.warn("SePay webhook id={} references unknown top-up code {}", payload.id(), code);
+            return false;
+        }
+        WalletTransaction tx = found.get();
+        if (!SepayPaymentGateway.CODE.equals(tx.getGateway())) {
+            LOG.warn("SePay webhook id={} references top-up {} of gateway {}", payload.id(), code, tx.getGateway());
+            return false;
+        }
+        if (!STATUS_PENDING.equals(tx.getStatus())) {
+            // Gửi lại cùng giao dịch, hoặc người dùng chuyển khoản thêm lần nữa với mã đã dùng: cần đối soát thủ công.
+            LOG.info("SePay webhook id={} for top-up {} already {}, nothing credited", payload.id(), code, tx.getStatus());
+            return false;
+        }
+        Long userId = walletRepository.findById(tx.getWalletId()).map(Wallet::getUserId).orElse(null);
+        Wallet wallet = userId == null ? null : walletRepository.findByUserIdForUpdate(userId).orElse(null);
+        if (wallet == null) {
+            LOG.error("SePay webhook id={}: wallet {} of top-up {} not found", payload.id(), tx.getWalletId(), code);
+            return false;
+        }
+        BigDecimal credited = received.setScale(2, RoundingMode.DOWN);
+        StringBuilder note = new StringBuilder("Nạp tiền qua chuyển khoản ")
+            .append(StringUtils.defaultIfBlank(payload.gateway(), "ngân hàng"))
+            .append(" (SePay #")
+            .append(payload.id())
+            .append(StringUtils.isBlank(payload.referenceCode()) ? "" : ", mã NH " + payload.referenceCode())
+            .append(")");
+        if (credited.compareTo(tx.getAmount()) != 0) {
+            note.append(" · yêu cầu ").append(money(tx.getAmount())).append(", thực nhận ").append(money(credited));
+            tx.setAmount(credited);
+        }
+        wallet.setCoinBalance(nz(wallet.getCoinBalance()).add(credited));
+        walletRepository.save(wallet);
+        tx.setStatus(STATUS_SUCCESS);
+        tx.setDescription(StringUtils.abbreviate(note.toString(), 255));
+        tx.setUpdatedAt(Instant.now());
+        transactionRepository.save(tx);
+        notifyQuietly(userId, "Nạp thành công " + money(credited) + " vào ví qua chuyển khoản (mã " + code + ").");
+        return true;
+    }
+
+    private static String resolveTopupCode(SepayWebhookDTO payload) {
+        if (StringUtils.isNotBlank(payload.code())) {
+            String code = payload.code().trim().toUpperCase(Locale.ROOT);
+            if (code.startsWith(TOPUP_CODE_PREFIX)) {
+                return code;
+            }
+        }
+        // Dự phòng khi SePay chưa nhận diện được mã: tìm NAPxxxxxxxx trong nội dung chuyển khoản.
+        Matcher m = TOPUP_CODE_IN_CONTENT.matcher(StringUtils.defaultString(payload.content()));
+        return m.find() ? m.group().toUpperCase(Locale.ROOT) : null;
+    }
+
+    private String newTopupCode() {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            StringBuilder sb = new StringBuilder(TOPUP_CODE_PREFIX);
+            for (int i = 0; i < TOPUP_CODE_SUFFIX_LENGTH; i++) {
+                sb.append(TOPUP_CODE_ALPHABET[RANDOM.nextInt(TOPUP_CODE_ALPHABET.length)]);
+            }
+            String code = sb.toString();
+            if (transactionRepository.findByReferenceCode(code).isEmpty()) {
+                return code;
+            }
+        }
+        throw new IllegalStateException("Không sinh được mã nạp tiền duy nhất");
+    }
+
     private WalletTransaction findOwnTopup(String referenceCode, Wallet wallet) {
         return transactionRepository
             .findByReferenceCode(referenceCode)
@@ -269,6 +380,7 @@ public class WalletService {
         data.put("transaction", toTransactionItem(tx, Map.of(), Map.of()));
         PaymentGateway gateway = gateways.get(tx.getGateway());
         data.put("gatewayName", gateway != null ? gateway.displayName() : tx.getGateway());
+        data.put("paymentInfo", gateway != null && STATUS_PENDING.equals(tx.getStatus()) ? gateway.paymentInstructions(tx) : null);
         data.put("wallet", balances(wallet, userId));
         return data;
     }
@@ -638,10 +750,5 @@ public class WalletService {
         }
         String digits = number.trim();
         return digits.length() <= 4 ? "****" : "****" + digits.substring(digits.length() - 4);
-    }
-
-    private static String newReference(String prefix) {
-        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
-        return prefix + "-" + LocalDate.now(ZONE).format(REF_DATE) + "-" + random;
     }
 }

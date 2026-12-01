@@ -75,6 +75,7 @@ public class SecurityConfiguration {
                     .requestMatchers(HttpMethod.GET, "/api/files/*", "/api/categories/conditions").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
                     .requestMatchers("/ws/**", "/ws-sockjs/**").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/payment-gateway/sepay/webhook").permitAll()
                     .requestMatchers("/api/register").permitAll()
                     .requestMatchers("/api/activate").permitAll()
                     .requestMatchers("/api/account/reset-password/init").permitAll()
