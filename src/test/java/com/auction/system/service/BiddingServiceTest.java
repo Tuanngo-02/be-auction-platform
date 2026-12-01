@@ -1,0 +1,212 @@
+package com.auction.system.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import com.auction.system.domain.*;
+import com.auction.system.repository.*;
+import com.auction.system.service.dto.PlaceBidMessageDTO;
+import java.math.BigDecimal;
+import java.security.Principal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+@ExtendWith(MockitoExtension.class)
+class BiddingServiceTest {
+
+    @Mock
+    private AuctionRepository auctionRepository;
+
+    @Mock
+    private ProductRepository productRepository;
+
+    @Mock
+    private AuctionParticipationRepository participationRepository;
+
+    @Mock
+    private DepositRepository depositRepository;
+
+    @Mock
+    private BidRepository bidRepository;
+
+    @Mock
+    private AuctionResultRepository auctionResultRepository;
+
+    @Mock
+    private AuctionOrderRepository auctionOrderRepository;
+
+    @Mock
+    private WalletRepository walletRepository;
+
+    @Mock
+    private WalletTransactionRepository walletTransactionRepository;
+
+    @Mock
+    private NotificationRepository notificationRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private RedissonClient redissonClient;
+
+    @Mock
+    private SimpMessagingTemplate messagingTemplate;
+
+    @Mock
+    private RLock rLock;
+
+    private BiddingService biddingService;
+
+    @BeforeEach
+    void setUp() {
+        biddingService = new BiddingService(
+            auctionRepository,
+            productRepository,
+            participationRepository,
+            depositRepository,
+            bidRepository,
+            auctionResultRepository,
+            auctionOrderRepository,
+            walletRepository,
+            walletTransactionRepository,
+            notificationRepository,
+            userRepository,
+            redissonClient,
+            messagingTemplate
+        );
+    }
+
+    @Test
+    void placeBidRealtime_validBidNearEnd_savesBidExtendsAuctionAndNotifiesOutbid() throws Exception {
+        User bidder = new User();
+        bidder.setId(4L);
+        bidder.setLogin("bidder@auctionhub.vn");
+
+        User prevBidder = new User();
+        prevBidder.setId(5L);
+        prevBidder.setLogin("prev@auctionhub.vn");
+
+        Auction auction = new Auction();
+        auction.setId(1L);
+        auction.setProductId(10L);
+        auction.setStatus("ACTIVE");
+        auction.setStartingPrice(new BigDecimal("1000000"));
+        auction.setBidIncrement(new BigDecimal("100000"));
+        auction.setStartAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        auction.setEndAt(Instant.now().plus(30, ChronoUnit.SECONDS));
+
+        Product product = new Product();
+        product.setId(10L);
+        product.setSellerId(3L);
+
+        AuctionParticipation participation = new AuctionParticipation();
+        participation.setAuctionId(1L);
+        participation.setBidderId(4L);
+        participation.setEligibilityStatus("ELIGIBLE");
+
+        Deposit deposit = new Deposit();
+        deposit.setId(88L);
+        deposit.setAuctionId(1L);
+        deposit.setBidderId(4L);
+        deposit.setStatus("LOCKED");
+
+        Bid prevBid = new Bid();
+        prevBid.setId(100L);
+        prevBid.setAuctionId(1L);
+        prevBid.setBidderId(5L);
+        prevBid.setBidAmount(new BigDecimal("1200000"));
+
+        Notification savedNotification = new Notification();
+        savedNotification.setId(301L);
+        savedNotification.setRecipientId(5L);
+        savedNotification.setContent("Bạn đã bị vượt giá");
+
+        when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
+        when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
+        when(rLock.tryLock(5, 10, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.isHeldByCurrentThread()).thenReturn(true);
+        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
+        when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID"))
+            .thenReturn(Optional.of(prevBid));
+        when(bidRepository.save(any(Bid.class))).thenAnswer(inv -> {
+            Bid b = inv.getArgument(0);
+            b.setId(101L);
+            return b;
+        });
+        when(notificationRepository.save(any(Notification.class))).thenReturn(savedNotification);
+        when(notificationRepository.countByRecipientIdAndIsReadFalse(5L)).thenReturn(1L);
+        when(userRepository.findById(5L)).thenReturn(Optional.of(prevBidder));
+
+        PlaceBidMessageDTO payload = new PlaceBidMessageDTO();
+        payload.setBidAmount(new BigDecimal("1500000"));
+        Principal principal = () -> "bidder@auctionhub.vn";
+
+        biddingService.placeBidRealtime(1L, principal, payload);
+
+        verify(auctionRepository).save(auction);
+        assertThat(auction.getEndAt()).isAfter(Instant.now().plus(60, ChronoUnit.SECONDS));
+        verify(messagingTemplate, times(2)).convertAndSend(eq("/topic/auction/1"), any(Object.class));
+        verify(messagingTemplate).convertAndSendToUser(eq("prev@auctionhub.vn"), eq("/queue/notifications"), any(Object.class));
+        verify(rLock).unlock();
+    }
+
+    @Test
+    void placeBidRealtime_amountTooLow_sendsBidErrorToUser() throws Exception {
+        User bidder = new User();
+        bidder.setId(4L);
+        bidder.setLogin("bidder@auctionhub.vn");
+
+        Auction auction = new Auction();
+        auction.setId(1L);
+        auction.setProductId(10L);
+        auction.setStatus("ACTIVE");
+        auction.setStartingPrice(new BigDecimal("1000000"));
+        auction.setBidIncrement(new BigDecimal("100000"));
+        auction.setEndAt(Instant.now().plus(10, ChronoUnit.MINUTES));
+
+        Product product = new Product();
+        product.setId(10L);
+        product.setSellerId(3L);
+
+        AuctionParticipation participation = new AuctionParticipation();
+        participation.setEligibilityStatus("ELIGIBLE");
+        Deposit deposit = new Deposit();
+        deposit.setStatus("LOCKED");
+
+        when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
+        when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
+        when(rLock.tryLock(5, 10, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.isHeldByCurrentThread()).thenReturn(true);
+        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
+        when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID"))
+            .thenReturn(Optional.empty());
+
+        PlaceBidMessageDTO payload = new PlaceBidMessageDTO();
+        payload.setBidAmount(new BigDecimal("500000"));
+        Principal principal = () -> "bidder@auctionhub.vn";
+
+        biddingService.placeBidRealtime(1L, principal, payload);
+
+        verify(bidRepository, never()).save(any());
+        verify(messagingTemplate).convertAndSendToUser(eq("bidder@auctionhub.vn"), eq("/queue/errors"), any(Object.class));
+        verify(rLock).unlock();
+    }
+}

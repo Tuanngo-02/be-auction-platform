@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @IntegrationTest
 @Transactional
-@WithMockUser(username = WalletIT.LOGIN)
+@WithMockUser(username = WalletIT.LOGIN, authorities = "ROLE_BIDDER")
 class WalletIT {
 
     static final String LOGIN = "wallet_it_bidder";
@@ -202,38 +202,58 @@ class WalletIT {
             .andExpect(status().isBadRequest());
     }
 
+    /** Đăng ký + cọc + hủy dùng API của BiddingController (dev); ví hiển thị qua các API wallet. */
+    private void registerAndDeposit(long amount) throws Exception {
+        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/register")).andExpect(status().isOk());
+        mockMvc
+            .perform(
+                post("/api/auctions/" + auction.getId() + "/deposit")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"amount\":" + amount + "}")
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("LOCKED"));
+    }
+
     @Test
-    void depositLocksTenPercentAndCancelRegistrationRefunds() throws Exception {
+    void depositStateFollowsBiddingRegisterDepositAndCancel() throws Exception {
         topupAndComplete(3_000_000, "SUCCESS");
         mockMvc
             .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.requiredAmount").value(2000000.0))
+            .andExpect(jsonPath("$.data.canRegister").value(true))
             .andExpect(jsonPath("$.data.canDeposit").value(true));
 
+        registerAndDeposit(2_000_000);
         mockMvc
-            .perform(post("/api/auctions/" + auction.getId() + "/deposit"))
-            .andExpect(status().isCreated())
+            .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
             .andExpect(jsonPath("$.data.registered").value(true))
+            .andExpect(jsonPath("$.data.deposited").value(true))
+            .andExpect(jsonPath("$.data.canDeposit").value(false))
             .andExpect(jsonPath("$.data.canCancel").value(true));
         assertThat(available()).isEqualByComparingTo("1000000");
-        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/deposit")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/me/wallet")).andExpect(jsonPath("$.data.lockedBalance").value(2000000.0));
         mockMvc
             .perform(get("/api/me/deposits").param("status", "LOCKED"))
             .andExpect(jsonPath("$.data.items[0].productName").value("Máy ảnh Leica M6"));
 
+        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/cancel-registration")).andExpect(status().isOk());
         mockMvc
-            .perform(post("/api/auctions/" + auction.getId() + "/cancel-registration"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.registered").value(false));
+            .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
+            .andExpect(jsonPath("$.data.registered").value(false))
+            .andExpect(jsonPath("$.data.depositStatus").value("REFUNDED"));
         assertThat(available()).isEqualByComparingTo("3000000");
+        // DEPOSIT_LOCK + DEPOSIT_REFUND đều thuộc nhóm DEPOSIT; REFUNDED được gộp vào nhóm "đã hoàn".
         mockMvc.perform(get("/api/me/wallet/transactions").param("type", "DEPOSIT")).andExpect(jsonPath("$.data.totalElements").value(2));
+        mockMvc.perform(get("/api/me/deposits/summary")).andExpect(jsonPath("$.data.RELEASED.count").value(1));
+        mockMvc.perform(get("/api/me/deposits").param("status", "RELEASED")).andExpect(jsonPath("$.data.totalElements").value(1));
     }
 
     @Test
     void depositIsReleasedAutomaticallyWhenAuctionIsCancelled() throws Exception {
         topupAndComplete(2_000_000, "SUCCESS");
-        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/deposit")).andExpect(status().isCreated());
+        registerAndDeposit(2_000_000);
         assertThat(available()).isEqualByComparingTo("0");
 
         Auction a = auctionRepository.findById(auction.getId()).orElseThrow();
@@ -243,13 +263,16 @@ class WalletIT {
 
         assertThat(available()).isEqualByComparingTo("2000000");
         assertThat(
-            depositRepository.findFirstByAuctionIdAndBidderIdOrderByIdDesc(auction.getId(), bidder.getId()).orElseThrow().getStatus()
+            depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auction.getId(), bidder.getId()).orElseThrow().getStatus()
         ).isEqualTo("RELEASED");
     }
 
     @Test
     void notEnoughBalanceCannotDeposit() throws Exception {
-        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/deposit")).andExpect(status().isBadRequest());
+        mockMvc
+            .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
+            .andExpect(jsonPath("$.data.canDeposit").value(false))
+            .andExpect(jsonPath("$.data.reason").value("Số dư khả dụng không đủ để đặt cọc"));
         JsonNode overview = mapper.readTree(mockMvc.perform(get("/api/me/wallet")).andReturn().getResponse().getContentAsString());
         assertThat(overview.at("/data/availableBalance").asDouble()).isZero();
     }

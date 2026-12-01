@@ -10,7 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-/** Đăng ký + đặt cọc phiên đấu giá và các khoản cọc của tôi (UC-AUT-BID-03/04/13, WAL-07). */
+/**
+ * Trạng thái cọc trong phiên và các khoản cọc của tôi (WAL-07). Đăng ký / đặt cọc / hủy đăng ký nằm ở BiddingController.
+ */
 @RestController
 @RequestMapping("/api")
 @PreAuthorize("isAuthenticated()")
@@ -28,25 +30,13 @@ public class AuctionDepositController {
         return ResponseEntity.ok(ApiResponse.success(depositService.getMyAuctionDeposit(auctionId)));
     }
 
-    /** Đăng ký tham gia và khóa tiền cọc từ ví. */
-    @PostMapping("/auctions/{auctionId:\\d+}/deposit")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> placeDeposit(@PathVariable("auctionId") Long auctionId) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(depositService.placeDeposit(auctionId)));
-    }
-
-    /** Hủy đăng ký trước khi phiên bắt đầu (chưa đặt giá) và hoàn cọc về ví. */
-    @PostMapping("/auctions/{auctionId:\\d+}/cancel-registration")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> cancelRegistration(@PathVariable("auctionId") Long auctionId) {
-        return ResponseEntity.ok(ApiResponse.success(depositService.cancelRegistration(auctionId)));
-    }
-
     /** WAL-07: thống kê cọc theo trạng thái. */
     @GetMapping("/me/deposits/summary")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getMyDepositSummary() {
         return ResponseEntity.ok(ApiResponse.success(depositService.getMyDepositSummary()));
     }
 
-    /** WAL-07: danh sách cọc theo phiên, lọc theo trạng thái LOCKED/RELEASED/DEDUCTED. */
+    /** WAL-07: danh sách cọc theo phiên, lọc LOCKED / RELEASED (gồm REFUNDED) / DEDUCTED. */
     @GetMapping("/me/deposits")
     public ResponseEntity<ApiResponse<PageResponseDTO<Map<String, Object>>>> listMyDeposits(
         @RequestParam(value = "status", required = false) String status,

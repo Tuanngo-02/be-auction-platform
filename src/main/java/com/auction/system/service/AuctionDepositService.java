@@ -1,6 +1,5 @@
 package com.auction.system.service;
 
-import static com.auction.system.service.WalletService.bad;
 import static com.auction.system.service.WalletService.money;
 import static com.auction.system.service.WalletService.nz;
 
@@ -25,9 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Đặt cọc tham gia phiên đấu giá (UC-AUT-BID-03/04/13, WAL-07).
  * <ul>
- *   <li>Đăng ký + đặt cọc: khóa {@link #DEPOSIT_RATE} giá khởi điểm từ số dư khả dụng, tạo AuctionParticipation, Deposit LOCKED
- *   và giao dịch DEPOSIT_LOCK.</li>
- *   <li>Hủy đăng ký: chỉ khi phiên chưa bắt đầu và chưa đặt giá; hoàn cọc (DEPOSIT_RELEASE).</li>
+ *   <li>Trạng thái đăng ký/cọc của tôi trong phiên (số tiền cọc gợi ý = {@link #DEPOSIT_RATE} giá khởi điểm). Đăng ký, đặt cọc,
+ *   hủy đăng ký do BiddingService xử lý (hủy → Deposit REFUNDED + giao dịch DEPOSIT_REFUND).</li>
  *   <li>Sau khi phiên kết thúc/bị hủy, job định kỳ hoàn cọc cho người không thắng. Cọc của người thắng giữ nguyên LOCKED
  *   để khấu trừ khi thanh toán đơn hàng.</li>
  * </ul>
@@ -41,9 +39,18 @@ public class AuctionDepositService {
     public static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.10");
     public static final String DEPOSIT_LOCKED = "LOCKED";
     public static final String DEPOSIT_RELEASED = "RELEASED";
+    /** Trạng thái do BiddingService đặt khi hủy đăng ký; gộp chung nhóm "đã hoàn" với RELEASED. */
+    public static final String DEPOSIT_REFUNDED = "REFUNDED";
     public static final String DEPOSIT_DEDUCTED = "DEDUCTED";
-    public static final String PARTICIPATION_ELIGIBLE = "ELIGIBLE";
-    public static final String PARTICIPATION_WITHDRAWN = "WITHDRAWN";
+    public static final String PARTICIPATION_CANCELLED = "CANCELLED";
+    private static final Map<String, List<String>> STATUS_GROUPS = Map.of(
+        DEPOSIT_LOCKED,
+        List.of(DEPOSIT_LOCKED),
+        DEPOSIT_RELEASED,
+        List.of(DEPOSIT_RELEASED, DEPOSIT_REFUNDED),
+        DEPOSIT_DEDUCTED,
+        List.of(DEPOSIT_DEDUCTED)
+    );
 
     private static final Set<String> OPEN_FOR_DEPOSIT = Set.of("SCHEDULED", "ACTIVE");
     private static final Set<String> CLOSED_STATUSES = Set.of("FINISHED", "ENDED", "CANCELLED", "REJECTED");
@@ -88,121 +95,66 @@ public class AuctionDepositService {
             .setScale(2, RoundingMode.UNNECESSARY);
     }
 
-    // ------------------------------------------------------------------ Trạng thái cọc của tôi trong một phiên
+    // ------------------------------------------------------------------ Trạng thái đăng ký + cọc của tôi trong một phiên
 
+    /**
+     * Chỉ đọc trạng thái. Đăng ký / đặt cọc / hủy đăng ký dùng API của module Bidding (BiddingController):
+     * POST /api/auctions/{id}/register, POST /api/auctions/{id}/deposit {amount}, POST /api/auctions/{id}/cancel-registration.
+     * Ví được tạo sẵn ở đây vì confirmDeposit yêu cầu ví đã tồn tại.
+     */
     @Transactional
     public Map<String, Object> getMyAuctionDeposit(Long auctionId) {
         User user = walletService.getCurrentUser();
         Auction auction = findAuction(auctionId);
         Wallet wallet = walletService.getOrCreateWallet(user.getId());
-        Optional<Deposit> latest = depositRepository.findFirstByAuctionIdAndBidderIdOrderByIdDesc(auctionId, user.getId());
+        Optional<Deposit> latest = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, user.getId());
+        String participationStatus = participationRepository
+            .findByAuctionIdAndBidderId(auctionId, user.getId())
+            .map(AuctionParticipation::getEligibilityStatus)
+            .orElse(null);
+        boolean registered = participationStatus != null && !PARTICIPATION_CANCELLED.equalsIgnoreCase(participationStatus);
         boolean locked = latest.map(d -> DEPOSIT_LOCKED.equals(d.getStatus())).orElse(false);
         boolean own = isOwnAuction(auction, user.getId());
+        boolean open =
+            OPEN_FOR_DEPOSIT.contains(auction.getStatus()) && (auction.getEndAt() == null || auction.getEndAt().isAfter(Instant.now()));
         BigDecimal required = requiredDeposit(auction);
+        BigDecimal available = nz(wallet.getCoinBalance());
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("auctionId", auction.getId());
         data.put("auctionStatus", auction.getStatus());
         data.put("depositRate", DEPOSIT_RATE);
         data.put("requiredAmount", required);
-        data.put("registered", locked);
+        data.put("participationStatus", participationStatus);
+        data.put("registered", registered);
+        data.put("deposited", locked);
         data.put("depositId", latest.map(Deposit::getId).orElse(null));
         data.put("depositStatus", latest.map(Deposit::getStatus).orElse(null));
         data.put("depositAmount", latest.map(Deposit::getAmount).orElse(null));
-        data.put("availableBalance", nz(wallet.getCoinBalance()));
+        data.put("availableBalance", available);
         data.put("ownAuction", own);
         String reason = null;
         if (own) {
             reason = "Bạn là người bán của phiên này";
-        } else if (!OPEN_FOR_DEPOSIT.contains(auction.getStatus())) {
+        } else if (!open) {
             reason = "Phiên không còn nhận đăng ký";
-        } else if (!locked && nz(wallet.getCoinBalance()).compareTo(required) < 0) {
+        } else if (!locked && available.compareTo(required) < 0) {
             reason = "Số dư khả dụng không đủ để đặt cọc";
         }
+        data.put("canRegister", !own && open && !registered);
         data.put("canDeposit", !locked && reason == null);
-        data.put("canCancel", locked && canCancel(auction, user.getId()));
+        data.put("canCancel", registered && canCancel(auction, user.getId()));
         data.put("reason", reason);
         return data;
     }
 
-    // ------------------------------------------------------------------ Đăng ký + đặt cọc
-
-    @Transactional
-    public Map<String, Object> placeDeposit(Long auctionId) {
-        User user = walletService.getCurrentUser();
-        Auction auction = auctionRepository
-            .findByIdForUpdate(auctionId)
-            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên đấu giá"));
-        if (isOwnAuction(auction, user.getId())) {
-            throw bad("Người bán không thể đặt cọc phiên của chính mình", "ownauction");
-        }
-        if (!OPEN_FOR_DEPOSIT.contains(auction.getStatus())) {
-            throw bad("Phiên không còn nhận đăng ký đặt cọc", "auctionclosed");
-        }
-        if (depositRepository.findFirstByAuctionIdAndBidderIdAndStatus(auctionId, user.getId(), DEPOSIT_LOCKED).isPresent()) {
-            throw bad("Bạn đã đặt cọc cho phiên này", "alreadydeposited");
-        }
-        BigDecimal amount = requiredDeposit(auction);
-        Wallet wallet = walletService.lockWallet(user.getId());
-        if (nz(wallet.getCoinBalance()).compareTo(amount) < 0) {
-            throw bad("Số dư khả dụng không đủ, cần " + money(amount) + " để đặt cọc", "insufficientbalance");
-        }
-
-        AuctionParticipation participation = participationRepository
-            .findById(new AuctionParticipationId(auctionId, user.getId()))
-            .orElseGet(() -> {
-                AuctionParticipation p = new AuctionParticipation();
-                p.setAuctionId(auctionId);
-                p.setBidderId(user.getId());
-                return p;
-            });
-        participation.setEligibilityStatus(PARTICIPATION_ELIGIBLE);
-        participationRepository.saveAndFlush(participation);
-
-        wallet.setCoinBalance(wallet.getCoinBalance().subtract(amount));
-        walletRepository.save(wallet);
-
-        Deposit deposit = new Deposit();
-        deposit.setAuctionId(auctionId);
-        deposit.setBidderId(user.getId());
-        deposit.setAmount(amount);
-        deposit.setStatus(DEPOSIT_LOCKED);
-        deposit = depositRepository.save(deposit);
-
-        record(wallet.getId(), deposit, WalletService.TYPE_DEPOSIT_LOCK, "Khóa tiền cọc phiên #AUC-" + auctionId);
-        walletService.notifyQuietly(user.getId(), "Đã khóa " + money(amount) + " tiền cọc để tham gia phiên #AUC-" + auctionId + ".");
-        return getMyAuctionDeposit(auctionId);
-    }
-
-    @Transactional
-    public Map<String, Object> cancelRegistration(Long auctionId) {
-        User user = walletService.getCurrentUser();
-        Auction auction = auctionRepository
-            .findByIdForUpdate(auctionId)
-            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên đấu giá"));
-        Deposit deposit = depositRepository
-            .findFirstByAuctionIdAndBidderIdAndStatus(auctionId, user.getId(), DEPOSIT_LOCKED)
-            .orElseThrow(() -> bad("Bạn chưa đăng ký đặt cọc phiên này", "notregistered"));
-        if (!canCancel(auction, user.getId())) {
-            throw bad("Chỉ hủy đăng ký khi phiên chưa bắt đầu và bạn chưa đặt giá", "cancelnotallowed");
-        }
-        Wallet wallet = walletService.lockWallet(user.getId());
-        release(wallet, deposit, "Hoàn tiền cọc do hủy đăng ký phiên #AUC-" + auctionId);
-        participationRepository.findById(new AuctionParticipationId(auctionId, user.getId())).ifPresent(p -> {
-            p.setEligibilityStatus(PARTICIPATION_WITHDRAWN);
-            participationRepository.save(p);
-        });
-        walletService.notifyQuietly(
-            user.getId(),
-            "Đã hủy đăng ký phiên #AUC-" + auctionId + ", hoàn " + money(deposit.getAmount()) + " về ví."
-        );
-        return getMyAuctionDeposit(auctionId);
-    }
-
+    /** Cùng điều kiện với BiddingService.cancelAuctionRegistration. */
     private boolean canCancel(Auction auction, Long userId) {
-        boolean notStarted =
-            "SCHEDULED".equals(auction.getStatus()) && (auction.getStartAt() == null || auction.getStartAt().isAfter(Instant.now()));
-        return notStarted && !bidRepository.existsByAuctionIdAndBidderId(auction.getId(), userId);
+        return (
+            !"FINISHED".equalsIgnoreCase(auction.getStatus()) &&
+            !"CANCELLED".equalsIgnoreCase(auction.getStatus()) &&
+            !bidRepository.existsByAuctionIdAndBidderId(auction.getId(), userId)
+        );
     }
 
     // ------------------------------------------------------------------ Hoàn cọc tự động sau khi phiên đóng
@@ -276,8 +228,9 @@ public class AuctionDepositService {
         Map<String, Object> data = new LinkedHashMap<>();
         for (String status : List.of(DEPOSIT_LOCKED, DEPOSIT_RELEASED, DEPOSIT_DEDUCTED)) {
             Map<String, Object> s = new LinkedHashMap<>();
-            s.put("count", depositRepository.countByBidderIdAndStatus(user.getId(), status));
-            s.put("amount", nz(depositRepository.sumAmountByBidderIdAndStatus(user.getId(), status)));
+            List<String> statuses = STATUS_GROUPS.get(status);
+            s.put("count", depositRepository.countByBidderIdAndStatusIn(user.getId(), statuses));
+            s.put("amount", nz(depositRepository.sumAmountByBidderIdAndStatusIn(user.getId(), statuses)));
             data.put(status, s);
         }
         return data;
@@ -291,7 +244,7 @@ public class AuctionDepositService {
         Page<Deposit> result =
             StringUtils.isBlank(status) || "ALL".equalsIgnoreCase(status)
                 ? depositRepository.findByBidderIdOrderByIdDesc(user.getId(), pageable)
-                : depositRepository.findByBidderIdAndStatusOrderByIdDesc(user.getId(), status.trim().toUpperCase(Locale.ROOT), pageable);
+                : depositRepository.findByBidderIdAndStatusInOrderByIdDesc(user.getId(), statusGroup(status), pageable);
         return new PageResponseDTO<>(toDepositItems(result.getContent(), false), result.getTotalElements(), safePage, safeSize);
     }
 
@@ -374,6 +327,11 @@ public class AuctionDepositService {
     }
 
     // ------------------------------------------------------------------ Helpers
+
+    private static List<String> statusGroup(String status) {
+        String key = status.trim().toUpperCase(Locale.ROOT);
+        return STATUS_GROUPS.getOrDefault(key, List.of(key));
+    }
 
     private Auction findAuction(Long auctionId) {
         return auctionRepository.findById(auctionId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên đấu giá"));

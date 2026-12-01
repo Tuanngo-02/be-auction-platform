@@ -19,9 +19,25 @@ public class PublicAuctionController {
         this.publicAuctionService = publicAuctionService;
     }
 
+    @GetMapping
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getAuctions(
+        @RequestParam(value = "keyword", required = false) String keyword,
+        @RequestParam(value = "categoryId", required = false) Long categoryId,
+        @RequestParam(value = "status", required = false) String status,
+        @RequestParam(value = "page", defaultValue = "0") int page,
+        @RequestParam(value = "size", defaultValue = "12") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(publicAuctionService.getAuctions(keyword, categoryId, status, page, size)));
+    }
+
     @GetMapping("/{auctionId:\\d+}")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getAuction(@PathVariable("auctionId") Long auctionId) {
         return ResponseEntity.ok(ApiResponse.success(publicAuctionService.getAuction(auctionId)));
+    }
+
+    @GetMapping("/{auctionId:\\d+}/public-bids")
+    public ResponseEntity<ApiResponse<java.util.List<Map<String, Object>>>> getPublicBids(@PathVariable("auctionId") Long auctionId) {
+        return ResponseEntity.ok(ApiResponse.success(publicAuctionService.getPublicBids(auctionId)));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

@@ -3,6 +3,7 @@ package com.auction.system.service;
 import com.auction.system.domain.Auction;
 import com.auction.system.domain.Category;
 import com.auction.system.domain.Product;
+import com.auction.system.domain.ProductImage;
 import com.auction.system.domain.enumeration.ProductCondition;
 import com.auction.system.repository.AuctionRepository;
 import com.auction.system.repository.BidRepository;
@@ -10,11 +11,17 @@ import com.auction.system.repository.CategoryRepository;
 import com.auction.system.repository.ProductImageRepository;
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.repository.UserRepository;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,6 +57,100 @@ public class PublicAuctionService {
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
         this.bidRepository = bidRepository;
+    }
+
+    public Map<String, Object> getAuctions(String keyword, Long categoryId, String status, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+
+        Specification<Auction> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(root.get("status").in(PUBLIC_STATUSES));
+
+            if (StringUtils.isNotBlank(status)) {
+                String normalized = status.trim().toUpperCase(Locale.ROOT);
+                if ("FINISHED".equals(normalized) || "ENDED".equals(normalized)) {
+                    predicates.add(root.get("status").in(Set.of("FINISHED", "ENDED")));
+                } else {
+                    predicates.add(cb.equal(root.get("status"), normalized));
+                }
+            }
+
+            if (categoryId != null || StringUtils.isNotBlank(keyword)) {
+                Join<Auction, Product> productJoin = root.join("product");
+                if (categoryId != null) {
+                    predicates.add(cb.equal(productJoin.get("categoryId"), categoryId));
+                }
+                if (StringUtils.isNotBlank(keyword)) {
+                    String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+                    predicates.add(cb.like(cb.lower(productJoin.get("productInformation")), pattern));
+                }
+            }
+
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+
+        Page<Auction> auctionPage = auctionRepository.findAll(
+            spec,
+            PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "endAt").and(Sort.by(Sort.Direction.DESC, "id")))
+        );
+
+        List<Auction> auctions = auctionPage.getContent();
+        if (auctions.isEmpty()) {
+            return Map.of("content", List.of(), "totalElements", auctionPage.getTotalElements());
+        }
+
+        List<Long> auctionIds = auctions.stream().map(Auction::getId).toList();
+        List<Long> productIds = auctions.stream().map(Auction::getProductId).distinct().toList();
+
+        Map<Long, Product> productsById = productRepository
+            .findAllById(productIds)
+            .stream()
+            .collect(Collectors.toMap(Product::getId, Function.identity()));
+
+        List<Long> categoryIds = productsById.values().stream().map(Product::getCategoryId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> categoryNamesById = categoryIds.isEmpty()
+            ? Map.of()
+            : categoryRepository
+                  .findAllById(categoryIds)
+                  .stream()
+                  .collect(Collectors.toMap(Category::getId, Category::getCategoryName));
+
+        Map<Long, String> firstImageByProductId = new HashMap<>();
+        for (ProductImage img : productImageRepository.findByProductIdInOrderByIdAsc(productIds)) {
+            firstImageByProductId.putIfAbsent(img.getProductId(), img.getImageUrl());
+        }
+
+        Map<Long, BidRepository.AuctionBidStatsProjection> bidStatsByAuction = bidRepository
+            .findBidStatsByAuctionIdsAndValidityStatus(auctionIds, VALID)
+            .stream()
+            .collect(Collectors.toMap(BidRepository.AuctionBidStatsProjection::getAuctionId, Function.identity()));
+
+        List<Map<String, Object>> content = new ArrayList<>();
+        for (Auction a : auctions) {
+            Product p = productsById.get(a.getProductId());
+            ProductInfoFormat.Parts parts = p != null ? ProductInfoFormat.parse(p.getProductInformation()) : null;
+            BidRepository.AuctionBidStatsProjection stats = bidStatsByAuction.get(a.getId());
+            BigDecimal currentPrice = stats != null && stats.getMaxBidAmount() != null ? stats.getMaxBidAmount() : a.getStartingPrice();
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("auctionId", a.getId());
+            item.put("productTitle", parts != null ? parts.name() : (p != null ? p.getProductInformation() : null));
+            item.put("startingPrice", a.getStartingPrice());
+            item.put("currentPrice", currentPrice);
+            item.put("bidCount", stats != null ? stats.getBidCount() : 0L);
+            item.put("status", "ENDED".equals(a.getStatus()) ? "FINISHED" : a.getStatus());
+            item.put("startAt", a.getStartAt());
+            item.put("endAt", a.getEndAt());
+            item.put("imageUrl", firstImageByProductId.get(a.getProductId()));
+            item.put("categoryName", p != null && p.getCategoryId() != null ? categoryNamesById.get(p.getCategoryId()) : null);
+            content.add(item);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", content);
+        result.put("totalElements", auctionPage.getTotalElements());
+        return result;
     }
 
     public Map<String, Object> getAuction(Long auctionId) {
@@ -107,5 +208,26 @@ public class PublicAuctionService {
         product.put("seller", seller);
         data.put("product", product);
         return data;
+    }
+
+    public List<Map<String, Object>> getPublicBids(Long auctionId) {
+        Auction a = auctionRepository.findById(auctionId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên đấu giá"));
+        if (!PUBLIC_STATUSES.contains(a.getStatus())) {
+            throw new ResourceNotFoundException("Không tìm thấy phiên đấu giá");
+        }
+        return bidRepository
+            .findByAuctionIdOrderByPlacedAtDescIdDesc(auctionId, PageRequest.of(0, 50))
+            .getContent()
+            .stream()
+            .map(b -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("bidId", b.getId());
+                row.put("bidderId", b.getBidderId());
+                row.put("bidAmount", b.getBidAmount());
+                row.put("placedAt", b.getPlacedAt());
+                row.put("status", b.getValidityStatus());
+                return row;
+            })
+            .toList();
     }
 }

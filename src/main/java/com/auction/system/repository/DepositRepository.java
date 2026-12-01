@@ -16,20 +16,20 @@ import org.springframework.stereotype.Repository;
 public interface DepositRepository extends JpaRepository<Deposit, Long> {
     boolean existsByAuctionId(Long auctionId);
 
-    Optional<Deposit> findFirstByAuctionIdAndBidderIdAndStatus(Long auctionId, Long bidderId, String status);
+    Optional<Deposit> findTopByAuctionIdAndBidderIdOrderByIdDesc(Long auctionId, Long bidderId);
 
-    Optional<Deposit> findFirstByAuctionIdAndBidderIdOrderByIdDesc(Long auctionId, Long bidderId);
+    List<Deposit> findByBidderIdAndAuctionIdIn(Long bidderId, Collection<Long> auctionIds);
 
     Page<Deposit> findByBidderIdOrderByIdDesc(Long bidderId, Pageable pageable);
 
-    Page<Deposit> findByBidderIdAndStatusOrderByIdDesc(Long bidderId, String status, Pageable pageable);
+    Page<Deposit> findByBidderIdAndStatusInOrderByIdDesc(Long bidderId, Collection<String> statuses, Pageable pageable);
 
     List<Deposit> findTop5ByBidderIdAndStatusOrderByIdDesc(Long bidderId, String status);
 
-    long countByBidderIdAndStatus(Long bidderId, String status);
+    long countByBidderIdAndStatusIn(Long bidderId, Collection<String> statuses);
 
-    @Query("SELECT COALESCE(SUM(d.amount), 0) FROM Deposit d WHERE d.bidderId = :bidderId AND d.status = :status")
-    BigDecimal sumAmountByBidderIdAndStatus(@Param("bidderId") Long bidderId, @Param("status") String status);
+    @Query("SELECT COALESCE(SUM(d.amount), 0) FROM Deposit d WHERE d.bidderId = :bidderId AND d.status IN :statuses")
+    BigDecimal sumAmountByBidderIdAndStatusIn(@Param("bidderId") Long bidderId, @Param("statuses") Collection<String> statuses);
 
     @Query("SELECT d FROM Deposit d WHERE d.status = 'LOCKED' AND d.auctionId IN (SELECT a.id FROM Auction a WHERE a.status IN :statuses)")
     List<Deposit> findLockedByAuctionStatusIn(@Param("statuses") Collection<String> statuses);

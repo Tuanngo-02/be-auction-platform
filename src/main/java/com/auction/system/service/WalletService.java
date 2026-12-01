@@ -43,6 +43,10 @@ public class WalletService {
     public static final String TYPE_DEPOSIT_DEDUCT = "DEPOSIT_DEDUCT";
     public static final String TYPE_ORDER_PAYMENT = "ORDER_PAYMENT";
     public static final String TYPE_REFUND = "REFUND";
+    /** Các loại giao dịch do module Bidding (dev) ghi: hoàn cọc khi hủy đăng ký, giữ/hoàn tiền đặt giá. */
+    public static final String TYPE_DEPOSIT_REFUND = "DEPOSIT_REFUND";
+    public static final String TYPE_BID_HOLD = "BID_HOLD";
+    public static final String TYPE_BID_REFUND = "BID_REFUND";
 
     // Trạng thái giao dịch
     public static final String STATUS_PENDING = "PENDING";
@@ -55,20 +59,29 @@ public class WalletService {
     public static final String WITHDRAWAL_CANCELLED = "CANCELLED";
 
     static final String DEPOSIT_LOCKED = "LOCKED";
+    static final List<String> DEPOSIT_LOCKED_ONLY = List.of(DEPOSIT_LOCKED);
 
     public static final BigDecimal MIN_TOPUP = BigDecimal.valueOf(10_000);
     public static final BigDecimal MAX_TOPUP = BigDecimal.valueOf(500_000_000);
     public static final BigDecimal MIN_WITHDRAWAL = BigDecimal.valueOf(50_000);
     public static final int MAX_PENDING_WITHDRAWALS = 3;
 
-    private static final Set<String> CREDIT_TYPES = Set.of(TYPE_TOPUP, TYPE_DEPOSIT_RELEASE, TYPE_REFUND);
+    private static final Set<String> CREDIT_TYPES = Set.of(
+        TYPE_TOPUP,
+        TYPE_DEPOSIT_RELEASE,
+        TYPE_DEPOSIT_REFUND,
+        TYPE_BID_REFUND,
+        TYPE_REFUND
+    );
     private static final Map<String, List<String>> TYPE_GROUPS = Map.of(
         "TOPUP",
         List.of(TYPE_TOPUP),
         "WITHDRAWAL",
         List.of(TYPE_WITHDRAWAL),
         "DEPOSIT",
-        List.of(TYPE_DEPOSIT_LOCK, TYPE_DEPOSIT_RELEASE, TYPE_DEPOSIT_DEDUCT),
+        List.of(TYPE_DEPOSIT_LOCK, TYPE_DEPOSIT_RELEASE, TYPE_DEPOSIT_REFUND, TYPE_DEPOSIT_DEDUCT),
+        "BID",
+        List.of(TYPE_BID_HOLD, TYPE_BID_REFUND),
         "PAYMENT",
         List.of(TYPE_ORDER_PAYMENT),
         "REFUND",
@@ -128,7 +141,7 @@ public class WalletService {
                 .map(this::depositBrief)
                 .toList()
         );
-        data.put("lockedDepositCount", depositRepository.countByBidderIdAndStatus(user.getId(), DEPOSIT_LOCKED));
+        data.put("lockedDepositCount", depositRepository.countByBidderIdAndStatusIn(user.getId(), DEPOSIT_LOCKED_ONLY));
         data.put(
             "gateways",
             gateways
@@ -143,8 +156,12 @@ public class WalletService {
 
     Map<String, Object> balances(Wallet wallet, Long userId) {
         BigDecimal available = nz(wallet.getCoinBalance());
-        BigDecimal locked = nz(depositRepository.sumAmountByBidderIdAndStatus(userId, DEPOSIT_LOCKED));
+        BigDecimal locked = nz(depositRepository.sumAmountByBidderIdAndStatusIn(userId, DEPOSIT_LOCKED_ONLY));
         BigDecimal pending = nz(withdrawalRepository.sumAmountByWalletIdAndStatus(wallet.getId(), WITHDRAWAL_PENDING));
+        // Tiền đang giữ cho giá đặt cao nhất (module Bidding trừ BID_HOLD, hoàn BID_REFUND khi bị vượt giá).
+        BigDecimal bidHold = nz(transactionRepository.sumSuccessAmountByWalletIdAndType(wallet.getId(), TYPE_BID_HOLD))
+            .subtract(nz(transactionRepository.sumSuccessAmountByWalletIdAndType(wallet.getId(), TYPE_BID_REFUND)))
+            .max(BigDecimal.ZERO);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("walletId", wallet.getId());
         data.put("currency", "VND");
@@ -152,7 +169,8 @@ public class WalletService {
         data.put("availableBalance", available);
         data.put("lockedBalance", locked);
         data.put("pendingWithdrawal", pending);
-        data.put("totalBalance", available.add(locked).add(pending));
+        data.put("bidHoldBalance", bidHold);
+        data.put("totalBalance", available.add(locked).add(pending).add(bidHold));
         return data;
     }
 
