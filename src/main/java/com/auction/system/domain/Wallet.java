@@ -5,8 +5,8 @@ import jakarta.validation.constraints.NotNull;
 import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
-import java.util.Objects;
 
+/** Ví coin của người dùng. {@code coinBalance} là số dư khả dụng (đã trừ tiền khóa cọc và tiền chờ rút). */
 @Entity
 @Table(name = "wallet")
 public class Wallet implements Serializable {
@@ -52,13 +52,22 @@ public class Wallet implements Serializable {
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof Wallet other)) return false;
-        return id != null && Objects.equals(id, other.id);
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof Wallet other)) {
+            return false;
+        }
+        return id != null && id.equals(other.id);
     }
 
     @Override
     public int hashCode() {
         return getClass().hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "Wallet{id=" + id + ", userId=" + userId + "}";
     }
 }
