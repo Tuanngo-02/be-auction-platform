@@ -23,6 +23,7 @@ public class UserProfileDTO {
     private long ordersCount;
     private String defaultAddress;
     private String maskedIdCard;
+    private String avatarUrl;
 
     public Long getUserId() {
         return userId;
@@ -158,5 +159,13 @@ public class UserProfileDTO {
 
     public void setMaskedIdCard(String maskedIdCard) {
         this.maskedIdCard = maskedIdCard;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 }

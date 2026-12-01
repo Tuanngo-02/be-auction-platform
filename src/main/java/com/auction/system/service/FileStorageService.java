@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -33,7 +34,7 @@ public class FileStorageService {
         "image/gif",
         "application/pdf"
     );
-    private static final Set<String> ALLOWED_PURPOSES = Set.of("PRODUCT_IMAGE", "EVIDENCE");
+    private static final Set<String> ALLOWED_PURPOSES = Set.of("PRODUCT_IMAGE", "EVIDENCE", "AVATAR");
     private static final Map<String, String> EXTENSION_CONTENT_TYPES = Map.of(
         "jpg",
         "image/jpeg",
@@ -51,9 +52,16 @@ public class FileStorageService {
     private static final Pattern SAFE_FILENAME_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]+$");
 
     private final ApplicationProperties applicationProperties;
+    private final CloudinaryStorageService cloudinaryStorageService;
 
     public FileStorageService(ApplicationProperties applicationProperties) {
+        this(applicationProperties, null);
+    }
+
+    @Autowired
+    public FileStorageService(ApplicationProperties applicationProperties, CloudinaryStorageService cloudinaryStorageService) {
         this.applicationProperties = applicationProperties;
+        this.cloudinaryStorageService = cloudinaryStorageService;
     }
 
     public FileUploadResponseDTO store(String originalFilename, String contentType, long size, InputStream inputStream, String purpose) {
@@ -67,7 +75,7 @@ public class FileStorageService {
         String normalizedPurpose = StringUtils.isBlank(purpose) ? "PRODUCT_IMAGE" : purpose.trim().toUpperCase(Locale.ROOT);
         if (!ALLOWED_PURPOSES.contains(normalizedPurpose)) {
             throw new BadRequestServiceException(
-                "Mục đích tải tệp không hợp lệ. Chỉ chấp nhận PRODUCT_IMAGE hoặc EVIDENCE",
+                "Mục đích tải tệp không hợp lệ. Chỉ chấp nhận PRODUCT_IMAGE, AVATAR hoặc EVIDENCE",
                 ENTITY_NAME,
                 "invalidpurpose"
             );
@@ -135,6 +143,9 @@ public class FileStorageService {
         }
 
         String storedFileName = UUID.randomUUID() + "." + extension;
+        if (cloudinaryStorageService != null && cloudinaryStorageService.isConfigured()) {
+            return cloudinaryStorageService.upload(content, storedFileName, detectedContentType, normalizedPurpose);
+        }
         Path storageDir = getStorageDir();
         try {
             Files.createDirectories(storageDir);
