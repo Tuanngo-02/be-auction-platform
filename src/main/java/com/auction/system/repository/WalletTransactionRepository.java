@@ -17,6 +17,13 @@ import org.springframework.stereotype.Repository;
 public interface WalletTransactionRepository extends JpaRepository<WalletTransaction, Long>, JpaSpecificationExecutor<WalletTransaction> {
     List<WalletTransaction> findByWalletIdOrderByCreatedAtDescIdDesc(Long walletId);
 
+    List<WalletTransaction> findByTransactionTypeAndGatewayAndStatusAndCreatedAtAfter(
+        String transactionType,
+        String gateway,
+        String status,
+        java.time.Instant createdAfter
+    );
+
     List<WalletTransaction> findTop5ByWalletIdOrderByCreatedAtDescIdDesc(Long walletId);
 
     Optional<WalletTransaction> findByReferenceCode(String referenceCode);

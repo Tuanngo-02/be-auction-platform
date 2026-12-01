@@ -1,6 +1,7 @@
 package com.auction.system.service.payment;
 
 import com.auction.system.domain.WalletTransaction;
+import java.util.Map;
 
 /**
  * Cổng thanh toán dùng cho nạp tiền vào ví. Mỗi cổng (Sandbox nội bộ, VNPay, MoMo…) là một bean
@@ -21,4 +22,12 @@ public interface PaymentGateway {
 
     /** URL chuyển người dùng sang trang thanh toán của cổng cho giao dịch nạp tiền đang chờ. */
     String createPaymentUrl(WalletTransaction topup);
+
+    /**
+     * Thông tin người dùng cần để thanh toán giao dịch đang chờ (ví dụ số tài khoản, nội dung chuyển khoản, QR).
+     * {@code null} nếu cổng tự chuyển hướng sang trang thanh toán riêng.
+     */
+    default Map<String, Object> paymentInstructions(WalletTransaction topup) {
+        return null;
+    }
 }

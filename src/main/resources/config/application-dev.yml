@@ -19,6 +19,9 @@ logging:
     tech.jhipster: DEBUG
     org.hibernate.SQL: DEBUG
     com.auction.system: DEBUG
+    # Không log header HTTP gửi ra ngoài (chứa Bearer token SePay)
+    sun.net.www.protocol.http: INFO
+    jdk.internal.httpclient: INFO
 
 spring:
   config:
@@ -38,7 +41,7 @@ spring:
     type: com.zaxxer.hikari.HikariDataSource
     url: jdbc:postgresql://localhost:5433/auctionSystem
     username: auctionSystem
-    password: ""
+    password: ''
     hikari:
       poolName: Hikari
       auto-commit: false
@@ -60,6 +63,12 @@ spring:
     cache-duration: PT1S # 1 second, see the ISO 8601 standard
   thymeleaf:
     cache: false
+
+# SePay: bật nút "Giả lập đã chuyển khoản" trên trang QR (chỉ dev, production luôn tắt)
+sepay:
+  simulator-enabled: true
+  # Chu kỳ kéo giao dịch qua SePay API v2 (cần SEPAY_API_TOKEN trong .env)
+  poll-interval-ms: 10000
 
 server:
   port: 8081
