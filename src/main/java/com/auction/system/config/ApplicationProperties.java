@@ -15,6 +15,8 @@ public class ApplicationProperties {
 
     private final FileStorage fileStorage = new FileStorage();
 
+    private final Cloudinary cloudinary = new Cloudinary();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -23,6 +25,10 @@ public class ApplicationProperties {
 
     public FileStorage getFileStorage() {
         return fileStorage;
+    }
+
+    public Cloudinary getCloudinary() {
+        return cloudinary;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -50,6 +56,55 @@ public class ApplicationProperties {
 
         public void setDir(String dir) {
             this.dir = dir;
+        }
+    }
+
+    public static class Cloudinary {
+
+        private String cloudName = "";
+        private String apiKey = "";
+        private String apiSecret = "";
+        private String uploadPreset = "auction-system";
+        private String folderPrefix = "auctionhub";
+
+        public String getCloudName() {
+            return cloudName;
+        }
+
+        public void setCloudName(String cloudName) {
+            this.cloudName = cloudName;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getApiSecret() {
+            return apiSecret;
+        }
+
+        public void setApiSecret(String apiSecret) {
+            this.apiSecret = apiSecret;
+        }
+
+        public String getUploadPreset() {
+            return uploadPreset;
+        }
+
+        public void setUploadPreset(String uploadPreset) {
+            this.uploadPreset = uploadPreset;
+        }
+
+        public String getFolderPrefix() {
+            return folderPrefix;
+        }
+
+        public void setFolderPrefix(String folderPrefix) {
+            this.folderPrefix = folderPrefix;
         }
     }
 
