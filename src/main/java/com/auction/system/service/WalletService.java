@@ -355,7 +355,7 @@ public class WalletService {
             throw bad("Giao dịch không còn chờ thanh toán", "topupnotpending");
         }
         SepayWebhookDTO payload = new SepayWebhookDTO(
-            -System.currentTimeMillis(),
+            "SIM-" + System.currentTimeMillis(),
             "SePay giả lập",
             LocalDateTime.now(ZONE).toString(),
             null,
@@ -371,7 +371,19 @@ public class WalletService {
         return topupView(updated, walletRepository.findByUserId(user.getId()).orElse(wallet), user.getId());
     }
 
-    private static String resolveTopupCode(SepayWebhookDTO payload) {
+    /** Lệnh nạp SePay đang chờ, tạo sau {@code createdAfter} (cho poller SePay API v2). */
+    @Transactional(readOnly = true)
+    public List<WalletTransaction> findPendingSepayTopups(Instant createdAfter) {
+        return transactionRepository.findByTransactionTypeAndGatewayAndStatusAndCreatedAtAfter(
+            TYPE_TOPUP,
+            SepayPaymentGateway.CODE,
+            STATUS_PENDING,
+            createdAfter
+        );
+    }
+
+    /** Mã nạp NAP... của giao dịch SePay: lấy từ {@code code}, nếu không có thì tìm trong nội dung chuyển khoản. */
+    public static String resolveTopupCode(SepayWebhookDTO payload) {
         if (StringUtils.isNotBlank(payload.code())) {
             String code = payload.code().trim().toUpperCase(Locale.ROOT);
             if (code.startsWith(TOPUP_CODE_PREFIX)) {

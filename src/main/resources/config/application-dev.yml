@@ -64,6 +64,8 @@ spring:
 # SePay: bật nút "Giả lập đã chuyển khoản" trên trang QR (chỉ dev, production luôn tắt)
 sepay:
   simulator-enabled: true
+  # Chu kỳ kéo giao dịch qua SePay API v2 (cần SEPAY_API_TOKEN trong .env)
+  poll-interval-ms: 10000
 
 server:
   port: 8081

@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 /**
  * Payload webhook của SePay (https://developer.sepay.vn/vi/sepay-webhooks/tich-hop-webhook).
  *
- * @param id             mã giao dịch phía SePay, giống nhau giữa các lần gửi lại
+ * @param id             mã giao dịch phía SePay (webhook gửi số, API v2 dùng UUID), giống nhau giữa các lần gửi lại
  * @param gateway        tên ngân hàng
  * @param transactionDate thời điểm giao dịch, dạng {@code yyyy-MM-dd HH:mm:ss} (giờ Việt Nam)
  * @param accountNumber  số tài khoản nhận
@@ -19,7 +19,7 @@ import java.math.BigDecimal;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SepayWebhookDTO(
-    Long id,
+    String id,
     String gateway,
     String transactionDate,
     String accountNumber,
