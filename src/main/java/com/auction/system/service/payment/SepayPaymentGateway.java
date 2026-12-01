@@ -31,17 +31,28 @@ public class SepayPaymentGateway implements PaymentGateway {
     private final String bankAccount;
     private final String bankName;
     private final String accountName;
+    private final boolean simulatorEnabled;
 
     public SepayPaymentGateway(
         @Value("${SEPAY_WEBHOOK_API_KEY:}") String webhookApiKey,
         @Value("${SEPAY_BANK_ACCOUNT:}") String bankAccount,
         @Value("${SEPAY_BANK_NAME:}") String bankName,
-        @Value("${SEPAY_ACCOUNT_NAME:}") String accountName
+        @Value("${SEPAY_ACCOUNT_NAME:}") String accountName,
+        @Value("${sepay.simulator-enabled:false}") boolean simulatorEnabled
     ) {
         this.webhookApiKey = StringUtils.trimToEmpty(webhookApiKey);
         this.bankAccount = StringUtils.trimToEmpty(bankAccount);
         this.bankName = StringUtils.trimToEmpty(bankName);
         this.accountName = StringUtils.trimToEmpty(accountName);
+        this.simulatorEnabled = simulatorEnabled;
+    }
+
+    /**
+     * Nút "Giả lập đã chuyển khoản" cho môi trường dev/test ({@code sepay.simulator-enabled=true}, bật sẵn ở profile dev).
+     * Luôn tắt ở production để không ai tự cộng tiền được.
+     */
+    public boolean isSimulatorEnabled() {
+        return simulatorEnabled;
     }
 
     @Override
@@ -74,6 +85,7 @@ public class SepayPaymentGateway implements PaymentGateway {
         info.put("accountName", accountName);
         info.put("amount", amount);
         info.put("transferContent", content);
+        info.put("simulatorEnabled", simulatorEnabled);
         info.put(
             "qrUrl",
             QR_BASE_URL + "?acc=" + encode(bankAccount) + "&bank=" + encode(bankName) + "&amount=" + amount + "&des=" + encode(content)

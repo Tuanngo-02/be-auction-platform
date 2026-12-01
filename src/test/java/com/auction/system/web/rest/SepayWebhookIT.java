@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
         "SEPAY_BANK_ACCOUNT=0010000000355",
         "SEPAY_BANK_NAME=Vietcombank",
         "SEPAY_ACCOUNT_NAME=CONG TY AUCTIONHUB",
+        "sepay.simulator-enabled=true",
     }
 )
 class SepayWebhookIT {
@@ -215,5 +216,19 @@ class SepayWebhookIT {
             .andExpect(jsonPath("$.success").value(true));
         assertThat(available()).isEqualByComparingTo("0");
         assertThat(transactionRepository.findByReferenceCode(ref).orElseThrow().getStatus()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void simulatorCreditsOwnPendingTopupOnce() throws Exception {
+        String ref = createSepayTopup(300_000);
+        mockMvc.perform(get("/api/me/wallet/topups/" + ref)).andExpect(jsonPath("$.data.paymentInfo.simulatorEnabled").value(true));
+        mockMvc
+            .perform(post("/api/payment-gateway/sepay/simulate/" + ref))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.transaction.status").value("SUCCESS"));
+        assertThat(available()).isEqualByComparingTo("300000");
+        mockMvc.perform(post("/api/payment-gateway/sepay/simulate/" + ref)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/payment-gateway/sepay/simulate/NAPNOTEXIST")).andExpect(status().isNotFound());
+        assertThat(available()).isEqualByComparingTo("300000");
     }
 }

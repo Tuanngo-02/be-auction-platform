@@ -342,6 +342,35 @@ public class WalletService {
         return true;
     }
 
+    /** Dev/test: giả lập SePay báo đã nhận đủ tiền cho lệnh nạp SePay đang chờ của người dùng hiện tại. */
+    @Transactional
+    public Map<String, Object> simulateSepayTopup(String referenceCode) {
+        User user = getCurrentUser();
+        Wallet wallet = getOrCreateWallet(user.getId());
+        WalletTransaction tx = findOwnTopup(referenceCode, wallet);
+        if (!SepayPaymentGateway.CODE.equals(tx.getGateway())) {
+            throw bad("Giao dịch không thuộc cổng SePay", "gatewaymismatch");
+        }
+        if (!STATUS_PENDING.equals(tx.getStatus())) {
+            throw bad("Giao dịch không còn chờ thanh toán", "topupnotpending");
+        }
+        SepayWebhookDTO payload = new SepayWebhookDTO(
+            -System.currentTimeMillis(),
+            "SePay giả lập",
+            LocalDateTime.now(ZONE).toString(),
+            null,
+            tx.getReferenceCode(),
+            tx.getReferenceCode() + " (giao dich gia lap)",
+            "in",
+            tx.getAmount(),
+            "SIMULATED",
+            "Giả lập từ môi trường dev"
+        );
+        handleSepayWebhook(payload);
+        WalletTransaction updated = transactionRepository.findByReferenceCode(referenceCode).orElse(tx);
+        return topupView(updated, walletRepository.findByUserId(user.getId()).orElse(wallet), user.getId());
+    }
+
     private static String resolveTopupCode(SepayWebhookDTO payload) {
         if (StringUtils.isNotBlank(payload.code())) {
             String code = payload.code().trim().toUpperCase(Locale.ROOT);
