@@ -3,11 +3,13 @@ package com.auction.system.service.payment;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -35,9 +37,11 @@ public class SepayApiClient {
     ) {
         this.token = StringUtils.trimToEmpty(token);
         this.baseUrl = StringUtils.removeEnd(StringUtils.defaultIfBlank(baseUrl, SANDBOX_BASE_URL).trim(), "/");
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(5_000);
-        requestFactory.setReadTimeout(10_000);
+        // java.net.http client: không ghi header (Bearer token) ra log như HttpURLConnection ở mức DEBUG.
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
+        );
+        requestFactory.setReadTimeout(Duration.ofSeconds(10));
         this.restClient = RestClient.builder().baseUrl(this.baseUrl).requestFactory(requestFactory).build();
     }
 

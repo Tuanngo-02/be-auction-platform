@@ -19,6 +19,9 @@ logging:
     tech.jhipster: DEBUG
     org.hibernate.SQL: DEBUG
     com.auction.system: DEBUG
+    # Không log header HTTP gửi ra ngoài (chứa Bearer token SePay)
+    sun.net.www.protocol.http: INFO
+    jdk.internal.httpclient: INFO
 
 spring:
   config:
