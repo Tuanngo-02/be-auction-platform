@@ -118,9 +118,9 @@ public class AuthModuleService {
         user.setLangKey("vi");
 
         Set<Authority> authorities = new HashSet<>();
-        authorityRepository.findById(AuthoritiesConstants.BIDDER).ifPresent(authorities::add);
+        authorities.add(findOrCreateAuthority(AuthoritiesConstants.BIDDER));
         if ("SELLER".equalsIgnoreCase(req.getRole())) {
-            authorityRepository.findById(AuthoritiesConstants.SELLER).ifPresent(authorities::add);
+            authorities.add(findOrCreateAuthority(AuthoritiesConstants.SELLER));
         }
         user.setAuthorities(authorities);
 
@@ -399,6 +399,10 @@ public class AuthModuleService {
 
         JwsHeader jwsHeader = JwsHeader.with(JWT_ALGORITHM).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(jwsHeader, builder.build())).getTokenValue();
+    }
+
+    private Authority findOrCreateAuthority(String name) {
+        return authorityRepository.findById(name).orElseGet(() -> authorityRepository.save(new Authority().name(name)));
     }
 
     private void clearUserCaches(User user) {

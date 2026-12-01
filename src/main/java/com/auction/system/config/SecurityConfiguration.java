@@ -6,6 +6,8 @@ import com.auction.system.security.*;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
+import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -49,6 +51,13 @@ public class SecurityConfiguration {
     }
 
     @Bean
+    static MethodSecurityExpressionHandler methodSecurityExpressionHandler(RoleHierarchy roleHierarchy) {
+        DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
+        handler.setRoleHierarchy(roleHierarchy);
+        return handler;
+    }
+
+    @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) {
         http.cors(withDefaults())
             .csrf(csrf -> csrf.disable())
@@ -61,7 +70,7 @@ public class SecurityConfiguration {
                     .requestMatchers("/api/auth/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/admin/auth/activation").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/admin/auth/activate").permitAll()
-                    .requestMatchers(HttpMethod.GET, "/api/auctions", "/api/auctions/*").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/auctions", "/api/auctions/*", "/api/auctions/*/public-bids").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/files/*", "/api/categories/conditions").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
