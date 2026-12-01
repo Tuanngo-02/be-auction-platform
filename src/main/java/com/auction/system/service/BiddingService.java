@@ -524,7 +524,7 @@ public class BiddingService {
             .findById(auction.getProductId())
             .filter(p -> bidderId.equals(p.getSellerId()))
             .ifPresent(p -> {
-                throw new BadRequestServiceException("Người bán không thể tham gia đấu giá sản phẩm của mình", ENTITY_NAME, "sellercannotbid");
+                throw new BadRequestServiceException("Không thể tham gia phiên đấu giá từ sản phẩm của bạn", ENTITY_NAME, "sellercannotbid");
             });
     }
 
