@@ -1,6 +1,7 @@
 package com.auction.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RLock;
@@ -141,8 +143,9 @@ class BiddingServiceTest {
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
         when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));
-        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID"))
-            .thenReturn(Optional.of(prevBid));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID")).thenReturn(
+            Optional.of(prevBid)
+        );
         when(bidRepository.save(any(Bid.class))).thenAnswer(inv -> {
             Bid b = inv.getArgument(0);
             b.setId(101L);
@@ -151,6 +154,17 @@ class BiddingServiceTest {
         when(notificationRepository.save(any(Notification.class))).thenReturn(savedNotification);
         when(notificationRepository.countByRecipientIdAndIsReadFalse(5L)).thenReturn(1L);
         when(userRepository.findById(5L)).thenReturn(Optional.of(prevBidder));
+
+        Wallet bidderWallet = new Wallet();
+        bidderWallet.setId(40L);
+        bidderWallet.setUserId(4L);
+        bidderWallet.setCoinBalance(new BigDecimal("10000000"));
+        Wallet prevWallet = new Wallet();
+        prevWallet.setId(50L);
+        prevWallet.setUserId(5L);
+        prevWallet.setCoinBalance(BigDecimal.ZERO);
+        when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.of(bidderWallet));
+        when(walletRepository.findByUserIdForUpdate(5L)).thenReturn(Optional.of(prevWallet));
 
         PlaceBidMessageDTO payload = new PlaceBidMessageDTO();
         payload.setBidAmount(new BigDecimal("1500000"));
@@ -163,6 +177,16 @@ class BiddingServiceTest {
         verify(messagingTemplate, times(2)).convertAndSend(eq("/topic/auction/1"), any(Object.class));
         verify(messagingTemplate).convertAndSendToUser(eq("prev@auctionhub.vn"), eq("/queue/notifications"), any(Object.class));
         verify(rLock).unlock();
+
+        // Giữ đủ giá đặt mới từ ví người đặt, hoàn giá cũ cho người bị vượt giá.
+        assertThat(bidderWallet.getCoinBalance()).isEqualByComparingTo("8500000");
+        assertThat(prevWallet.getCoinBalance()).isEqualByComparingTo("1200000");
+        ArgumentCaptor<WalletTransaction> txCaptor = ArgumentCaptor.forClass(WalletTransaction.class);
+        verify(walletTransactionRepository, times(2)).save(txCaptor.capture());
+        assertThat(txCaptor.getAllValues())
+            .extracting(WalletTransaction::getTransactionType, WalletTransaction::getWalletId)
+            .containsExactly(tuple("BID_HOLD", 40L), tuple("BID_REFUND", 50L));
+        verify(messagingTemplate, never()).convertAndSendToUser(anyString(), eq("/queue/errors"), any(Object.class));
     }
 
     @Test
@@ -196,8 +220,7 @@ class BiddingServiceTest {
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
         when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));
-        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID"))
-            .thenReturn(Optional.empty());
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID")).thenReturn(Optional.empty());
 
         PlaceBidMessageDTO payload = new PlaceBidMessageDTO();
         payload.setBidAmount(new BigDecimal("500000"));
