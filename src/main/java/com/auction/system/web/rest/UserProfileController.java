@@ -1,14 +1,20 @@
 package com.auction.system.web.rest;
 
+import com.auction.system.service.BadRequestServiceException;
+import com.auction.system.service.FileStorageService;
 import com.auction.system.service.UserProfileService;
 import com.auction.system.service.dto.*;
 import jakarta.validation.Valid;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/users/me")
@@ -16,9 +22,11 @@ import org.springframework.web.bind.annotation.*;
 public class UserProfileController {
 
     private final UserProfileService userProfileService;
+    private final FileStorageService fileStorageService;
 
-    public UserProfileController(UserProfileService userProfileService) {
+    public UserProfileController(UserProfileService userProfileService, FileStorageService fileStorageService) {
         this.userProfileService = userProfileService;
+        this.fileStorageService = fileStorageService;
     }
 
     @GetMapping
@@ -29,6 +37,25 @@ public class UserProfileController {
     @PutMapping
     public ResponseEntity<ApiResponse<UserProfileDTO>> updateMyProfile(@Valid @RequestBody UpdateProfileDTO req) {
         return ResponseEntity.ok(ApiResponse.success(userProfileService.updateMyProfile(req)));
+    }
+
+    @PostMapping(value = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<UserProfileDTO>> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestServiceException("Ảnh đại diện không được để trống", "file", "fileempty");
+        }
+        try (InputStream inputStream = file.getInputStream()) {
+            FileUploadResponseDTO uploaded = fileStorageService.store(
+                file.getOriginalFilename(),
+                file.getContentType(),
+                file.getSize(),
+                inputStream,
+                "AVATAR"
+            );
+            return ResponseEntity.ok(ApiResponse.success(userProfileService.updateMyAvatar(uploaded.getFileUrl())));
+        } catch (IOException ex) {
+            throw new BadRequestServiceException("Không thể đọc tệp ảnh đại diện", "file", "filereaderror");
+        }
     }
 
     @PatchMapping("/password")

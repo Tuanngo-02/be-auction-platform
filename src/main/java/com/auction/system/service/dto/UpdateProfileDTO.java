@@ -12,6 +12,9 @@ public class UpdateProfileDTO {
 
     private LocalDate birthDate;
 
+    @Size(max = 256, message = "Đường dẫn ảnh đại diện tối đa 256 ký tự")
+    private String avatarUrl;
+
     public String getFullName() {
         return fullName;
     }
@@ -26,5 +29,13 @@ public class UpdateProfileDTO {
 
     public void setBirthDate(LocalDate birthDate) {
         this.birthDate = birthDate;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 }

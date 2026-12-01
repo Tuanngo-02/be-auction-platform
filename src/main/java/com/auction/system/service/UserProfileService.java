@@ -65,6 +65,7 @@ public class UserProfileService {
         dto.setEmail(user.getEmail());
         dto.setPhone(user.getPhone());
         dto.setBirthDate(user.getBirthDate());
+        dto.setAvatarUrl(user.getImageUrl());
         dto.setReputation(user.getReputation() != null ? user.getReputation() : "5.0");
         dto.setSellerStatus(user.getSellerVerificationStatus() != null ? user.getSellerVerificationStatus() : "UNVERIFIED");
         dto.setAccountStatus(user.getAccountStatus() != null ? user.getAccountStatus() : "ACTIVE");
@@ -108,9 +109,21 @@ public class UserProfileService {
         user.setFirstName(parts[0]);
         user.setLastName(parts.length > 1 ? parts[1] : "");
         user.setBirthDate(req.getBirthDate());
+        if (req.getAvatarUrl() != null) {
+            user.setImageUrl(req.getAvatarUrl().isBlank() ? null : req.getAvatarUrl().trim());
+        }
         userRepository.save(user);
         clearUserCaches(user);
         recordAuditLog(user.getId(), "UPDATE_PROFILE");
+        return getMyProfile();
+    }
+
+    public UserProfileDTO updateMyAvatar(String avatarUrl) {
+        User user = getCurrentUser();
+        user.setImageUrl(avatarUrl);
+        userRepository.save(user);
+        clearUserCaches(user);
+        recordAuditLog(user.getId(), "UPDATE_AVATAR");
         return getMyProfile();
     }
 
