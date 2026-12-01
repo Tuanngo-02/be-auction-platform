@@ -67,7 +67,7 @@ public class WatchlistService {
             .filter(p -> user.getId().equals(p.getSellerId()))
             .ifPresent(p -> {
                 throw new BadRequestServiceException(
-                    "Người bán không thể thêm phiên đấu giá của chính mình vào danh sách yêu thích",
+                    "Không thể thêm phiên đấu giá từ sản phẩm của bạn",
                     ENTITY_NAME,
                     "sellercannotwatchlist"
                 );

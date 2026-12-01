@@ -122,7 +122,7 @@ class WatchlistServiceTest {
 
         assertThatThrownBy(() -> watchlistService.addWatchlist(1L))
             .isInstanceOf(BadRequestServiceException.class)
-            .hasMessageContaining("Người bán không thể thêm");
+            .hasMessageContaining("Không thể thêm phiên đấu giá từ sản phẩm của bạn");
     }
 
     @Test

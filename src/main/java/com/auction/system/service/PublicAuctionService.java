@@ -158,6 +158,7 @@ public class PublicAuctionService {
             item.put("endAt", a.getEndAt());
             item.put("imageUrl", firstImageByProductId.get(a.getProductId()));
             item.put("categoryName", p != null && p.getCategoryId() != null ? categoryNamesById.get(p.getCategoryId()) : null);
+            item.put("sellerId", p != null ? p.getSellerId() : null);
             content.add(item);
         }
         return content;
