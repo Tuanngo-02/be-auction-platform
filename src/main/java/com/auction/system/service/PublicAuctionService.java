@@ -100,6 +100,19 @@ public class PublicAuctionService {
             return Map.of("content", List.of(), "totalElements", auctionPage.getTotalElements());
         }
 
+        List<Map<String, Object>> content = buildAuctionCards(auctions);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", content);
+        result.put("totalElements", auctionPage.getTotalElements());
+        return result;
+    }
+
+    /** Chuyển danh sách phiên đấu giá sang thẻ tóm tắt dùng chung cho PUB-01 và BID-09. */
+    public List<Map<String, Object>> buildAuctionCards(List<Auction> auctions) {
+        if (auctions == null || auctions.isEmpty()) {
+            return List.of();
+        }
         List<Long> auctionIds = auctions.stream().map(Auction::getId).toList();
         List<Long> productIds = auctions.stream().map(Auction::getProductId).distinct().toList();
 
@@ -138,19 +151,17 @@ public class PublicAuctionService {
             item.put("productTitle", parts != null ? parts.name() : (p != null ? p.getProductInformation() : null));
             item.put("startingPrice", a.getStartingPrice());
             item.put("currentPrice", currentPrice);
+            item.put("bidIncrement", a.getBidIncrement());
             item.put("bidCount", stats != null ? stats.getBidCount() : 0L);
             item.put("status", "ENDED".equals(a.getStatus()) ? "FINISHED" : a.getStatus());
             item.put("startAt", a.getStartAt());
             item.put("endAt", a.getEndAt());
             item.put("imageUrl", firstImageByProductId.get(a.getProductId()));
             item.put("categoryName", p != null && p.getCategoryId() != null ? categoryNamesById.get(p.getCategoryId()) : null);
+            item.put("sellerId", p != null ? p.getSellerId() : null);
             content.add(item);
         }
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("content", content);
-        result.put("totalElements", auctionPage.getTotalElements());
-        return result;
+        return content;
     }
 
     public Map<String, Object> getAuction(Long auctionId) {
