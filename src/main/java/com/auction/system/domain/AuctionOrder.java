@@ -32,7 +32,7 @@ public class AuctionOrder implements Serializable {
     @NotNull
     @Size(max = 30)
     @Column(name = "order_status", length = 30, nullable = false)
-    private String orderStatus = "PENDING_PAYMENT";
+    private String orderStatus = "UNPAID";
 
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();

@@ -30,7 +30,7 @@ public class Payment implements Serializable {
     @NotNull
     @Size(max = 30)
     @Column(name = "payment_status", length = 30, nullable = false)
-    private String paymentStatus = "PENDING";
+    private String paymentStatus = "UNPAID";
 
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();

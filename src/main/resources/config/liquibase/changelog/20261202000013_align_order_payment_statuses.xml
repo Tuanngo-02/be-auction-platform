@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261202000013-1" author="auction-system">
+        <addDefaultValue tableName="orders" columnName="order_status" columnDataType="varchar(30)" defaultValue="UNPAID"/>
+        <addDefaultValue tableName="payment" columnName="payment_status" columnDataType="varchar(30)" defaultValue="UNPAID"/>
+
+        <sql>
+            -- 1. Chuẩn hóa payment_status về 2 trạng thái: PAID và UNPAID
+            UPDATE payment
+            SET payment_status = CASE
+                WHEN UPPER(TRIM(payment_status)) IN ('PAID', 'COMPLETED', 'SUCCESS') THEN 'PAID'
+                ELSE 'UNPAID'
+            END;
+
+            -- 2. Chuẩn hóa order_status về 5 trạng thái: UNPAID, AWAITTING DELIVERY, DELIVERY, COMPLETED, REFUND
+            UPDATE orders
+            SET order_status = CASE
+                WHEN UPPER(TRIM(order_status)) IN ('PENDING_PAYMENT', 'UNPAID') THEN 'UNPAID'
+                WHEN UPPER(TRIM(order_status)) IN ('PAID', 'PROCESSING', 'WAITING_DELIVERY', 'AWAITTING_DELIVERY', 'AWAITTING DELIVERY') THEN 'AWAITTING DELIVERY'
+                WHEN UPPER(TRIM(order_status)) IN ('SHIPPING', 'SHIPPED', 'DELIVERY') THEN 'DELIVERY'
+                WHEN UPPER(TRIM(order_status)) IN ('DELIVERED', 'COMPLETED') THEN 'COMPLETED'
+                WHEN UPPER(TRIM(order_status)) IN ('CANCELLED', 'REFUNDED', 'REFUND') THEN 'REFUND'
+                ELSE 'UNPAID'
+            END;
+
+            -- 3. Đảm bảo tính nhất quán giữa payment và orders:
+            -- Nếu order đang ở AWAITTING DELIVERY / DELIVERY / COMPLETED nhưng payment chưa PAID thì đưa order về UNPAID
+            UPDATE orders
+            SET order_status = 'UNPAID'
+            WHERE order_status IN ('AWAITTING DELIVERY', 'DELIVERY', 'COMPLETED')
+              AND NOT EXISTS (
+                  SELECT 1 FROM payment p
+                  WHERE p.order_id = orders.id AND p.payment_status = 'PAID'
+              );
+
+            -- Nếu payment đã PAID nhưng order vẫn đang UNPAID thì chuyển order sang AWAITTING DELIVERY
+            UPDATE orders
+            SET order_status = 'AWAITTING DELIVERY'
+            WHERE order_status = 'UNPAID'
+              AND EXISTS (
+                  SELECT 1 FROM payment p
+                  WHERE p.order_id = orders.id AND p.payment_status = 'PAID'
+              );
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

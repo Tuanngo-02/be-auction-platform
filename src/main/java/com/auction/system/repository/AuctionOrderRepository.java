@@ -32,4 +32,15 @@ public interface AuctionOrderRepository extends JpaRepository<AuctionOrder, Long
         @Param("from") Instant from,
         @Param("to") Instant to
     );
+
+    @Query(
+        """
+        SELECT o FROM AuctionOrder o
+        JOIN AuctionResult r ON r.auctionId = o.auctionId
+        JOIN Bid b ON b.id = r.winningBidId
+        WHERE b.bidderId = :bidderId
+        ORDER BY o.createdAt DESC, o.id DESC
+        """
+    )
+    List<AuctionOrder> findByWinnerBidderId(@Param("bidderId") Long bidderId);
 }
