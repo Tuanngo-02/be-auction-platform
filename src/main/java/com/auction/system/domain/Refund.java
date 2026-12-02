@@ -2,6 +2,7 @@ package com.auction.system.domain;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -26,8 +27,20 @@ public class Refund implements Serializable {
     @Column(name = "amount", precision = 21, scale = 2, nullable = false)
     private BigDecimal amount;
 
+    @NotNull
+    @Size(max = 30)
+    @Column(name = "status", length = 30, nullable = false)
+    private String status = "PENDING";
+
+    @Size(max = 500)
+    @Column(name = "reason", length = 500)
+    private String reason;
+
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();
+
+    @Column(name = "processed_at")
+    private Instant processedAt;
 
     public Long getId() {
         return id;
@@ -59,6 +72,30 @@ public class Refund implements Serializable {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+
+    public Instant getProcessedAt() {
+        return processedAt;
+    }
+
+    public void setProcessedAt(Instant processedAt) {
+        this.processedAt = processedAt;
     }
 
     @Override
