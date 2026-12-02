@@ -5,6 +5,9 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
     <changeSet id="20261202000014-1" author="auction-system">
+        <!-- Bỏ phần seed tham chiếu wallet_transaction 1, 2 (chỉ có ở dữ liệu dev) để CSDL mới/test migrate được;
+             CSDL đã chạy changeset này vẫn hợp lệ. -->
+        <validCheckSum>ANY</validCheckSum>
         <!-- 1. Bảng cấu hình chính sách phí (FIN-10) -->
         <createTable tableName="fee_policy">
             <column name="id" type="bigint" autoIncrement="true">
@@ -48,6 +51,23 @@
                                  constraintName="fk_abnormal_tx_wallet_tx"
                                  referencedColumnNames="id" referencedTableName="wallet_transaction"/>
 
+        <!-- Dữ liệu mẫu cảnh báo bất thường: chuyển sang changeset 20261202000014-3 (chỉ context dev). -->
+
+        <!-- 3. Bổ sung cột status, reason, processed_at cho bảng refund (FIN-15, FIN-16) -->
+        <addColumn tableName="refund">
+            <column name="status" type="varchar(30)" defaultValue="PENDING">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="varchar(500)"/>
+            <column name="processed_at" type="timestamp"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="20261202000014-3" author="auction-system" context="dev">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM abnormal_transaction_alert WHERE id IN (1, 2)</sqlCheck>
+            <sqlCheck expectedResult="2">SELECT COUNT(*) FROM wallet_transaction WHERE id IN (1, 2)</sqlCheck>
+        </preConditions>
         <insert tableName="abnormal_transaction_alert">
             <column name="id" valueNumeric="1"/>
             <column name="transaction_id" valueNumeric="1"/>
@@ -62,15 +82,6 @@
             <column name="resolution" value="VERIFIED_VALID"/>
             <column name="note" value="Đã kiểm tra và xác nhận hợp lệ"/>
         </insert>
-
-        <!-- 3. Bổ sung cột status, reason, processed_at cho bảng refund (FIN-15, FIN-16) -->
-        <addColumn tableName="refund">
-            <column name="status" type="varchar(30)" defaultValue="PENDING">
-                <constraints nullable="false"/>
-            </column>
-            <column name="reason" type="varchar(500)"/>
-            <column name="processed_at" type="timestamp"/>
-        </addColumn>
     </changeSet>
 
     <changeSet id="20261202000014-2-seq" author="auction-system" dbms="postgresql">
