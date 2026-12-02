@@ -9,6 +9,11 @@
         Không tạo bảng mới.
     -->
     <changeSet id="20261130000012-1" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="wallet_transaction" columnName="reference_code"/>
+            </not>
+        </preConditions>
         <addColumn tableName="wallet_transaction">
             <column name="reference_code" type="varchar(64)"/>
             <column name="gateway" type="varchar(30)"/>
@@ -33,6 +38,9 @@
 
     <!-- Dữ liệu mẫu cho màn hình ví: lịch sử nạp tiền + thông tin ngân hàng của yêu cầu rút có sẵn. -->
     <changeSet id="20261130000012-2" author="claude" context="dev">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM wallet_transaction WHERE id = 7001</sqlCheck>
+        </preConditions>
         <update tableName="withdrawal_request">
             <column name="bank_name" value="Vietcombank"/>
             <column name="bank_account_number" value="0071000123456"/>

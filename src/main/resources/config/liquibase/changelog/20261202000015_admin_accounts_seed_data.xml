@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261202000015-1" author="auction-system">
+        <sql>
+            -- Tài khoản Finance Admin (mật khẩu: user)
+            INSERT INTO jhi_user (
+                id, login, password_hash, first_name, last_name, full_name, email, phone,
+                activated, email_verified, account_status, seller_verification_status, reputation,
+                lang_key, created_by, last_modified_by
+            ) VALUES (
+                1102, 'finance.admin@auctionhub.vn',
+                '$2a$10$VEjxo0jq2YG9Rbk2HmX9S.k1uZBGYUHdUcid3g/vfiEl7lwWgOH/K',
+                'Quản trị', 'Tài chính', 'Quản trị Tài chính', 'finance.admin@auctionhub.vn', '0905110200',
+                true, true, 'ACTIVE', 'UNVERIFIED', 5.0, 'vi', 'system', 'system'
+            ) ON CONFLICT (id) DO NOTHING;
+
+            INSERT INTO jhi_user_authority (user_id, authority_name)
+            SELECT id, 'ROLE_FINANCE_ADMIN' FROM jhi_user WHERE login = 'finance.admin@auctionhub.vn'
+            ON CONFLICT DO NOTHING;
+
+            -- Tài khoản System Admin (mật khẩu: user)
+            INSERT INTO jhi_user (
+                id, login, password_hash, first_name, last_name, full_name, email, phone,
+                activated, email_verified, account_status, seller_verification_status, reputation,
+                lang_key, created_by, last_modified_by
+            ) VALUES (
+                1103, 'system.admin@auctionhub.vn',
+                '$2a$10$VEjxo0jq2YG9Rbk2HmX9S.k1uZBGYUHdUcid3g/vfiEl7lwWgOH/K',
+                'Quản trị', 'Hệ thống', 'Quản trị Hệ thống', 'system.admin@auctionhub.vn', '0905110300',
+                true, true, 'ACTIVE', 'UNVERIFIED', 5.0, 'vi', 'system', 'system'
+            ) ON CONFLICT (id) DO NOTHING;
+
+            INSERT INTO jhi_user_authority (user_id, authority_name)
+            SELECT id, 'ROLE_SYSTEM_ADMIN' FROM jhi_user WHERE login = 'system.admin@auctionhub.vn'
+            ON CONFLICT DO NOTHING;
+        </sql>
+    </changeSet>
+
+    <changeSet id="20261202000015-2-seq" author="auction-system" dbms="postgresql">
+        <sql>
+            SELECT setval('sequence_generator', GREATEST(1200, COALESCE((SELECT MAX(id) FROM jhi_user), 1) + 50));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

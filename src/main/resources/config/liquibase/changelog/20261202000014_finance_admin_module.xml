@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261202000014-1" author="auction-system">
+        <!-- 1. Bảng cấu hình chính sách phí (FIN-10) -->
+        <createTable tableName="fee_policy">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="service_fee_percent" type="numeric(5,2)" defaultValueNumeric="2.50">
+                <constraints nullable="false"/>
+            </column>
+            <column name="deposit_percent" type="numeric(5,2)" defaultValueNumeric="10.00">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="bigint"/>
+            <column name="updated_at" type="timestamp" defaultValueComputed="${now}"/>
+        </createTable>
+
+        <insert tableName="fee_policy">
+            <column name="id" valueNumeric="1"/>
+            <column name="service_fee_percent" valueNumeric="2.50"/>
+            <column name="deposit_percent" valueNumeric="10.00"/>
+        </insert>
+
+        <!-- 2. Bảng cảnh báo giao dịch bất thường (FIN-12, FIN-13) -->
+        <createTable tableName="abnormal_transaction_alert">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transaction_id" type="bigint"/>
+            <column name="reason" type="varchar(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(30)" defaultValue="OPEN">
+                <constraints nullable="false"/>
+            </column>
+            <column name="resolution" type="varchar(100)"/>
+            <column name="note" type="varchar(500)"/>
+            <column name="processed_by" type="bigint"/>
+            <column name="created_at" type="timestamp" defaultValueComputed="${now}"/>
+            <column name="processed_at" type="timestamp"/>
+        </createTable>
+        <addForeignKeyConstraint baseColumnNames="transaction_id" baseTableName="abnormal_transaction_alert"
+                                 constraintName="fk_abnormal_tx_wallet_tx"
+                                 referencedColumnNames="id" referencedTableName="wallet_transaction"/>
+
+        <insert tableName="abnormal_transaction_alert">
+            <column name="id" valueNumeric="1"/>
+            <column name="transaction_id" valueNumeric="1"/>
+            <column name="reason" value="Mismatched amount - Cần đối soát chứng từ chuyển khoản"/>
+            <column name="status" value="OPEN"/>
+        </insert>
+        <insert tableName="abnormal_transaction_alert">
+            <column name="id" valueNumeric="2"/>
+            <column name="transaction_id" valueNumeric="2"/>
+            <column name="reason" value="Giao dịch giá trị lớn vượt ngưỡng cảnh báo"/>
+            <column name="status" value="RESOLVED"/>
+            <column name="resolution" value="VERIFIED_VALID"/>
+            <column name="note" value="Đã kiểm tra và xác nhận hợp lệ"/>
+        </insert>
+
+        <!-- 3. Bổ sung cột status, reason, processed_at cho bảng refund (FIN-15, FIN-16) -->
+        <addColumn tableName="refund">
+            <column name="status" type="varchar(30)" defaultValue="PENDING">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="varchar(500)"/>
+            <column name="processed_at" type="timestamp"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="20261202000014-2-seq" author="auction-system" dbms="postgresql">
+        <sql>
+            SELECT setval(pg_get_serial_sequence('fee_policy', 'id'), COALESCE((SELECT MAX(id) FROM fee_policy), 1));
+            SELECT setval(pg_get_serial_sequence('abnormal_transaction_alert', 'id'), COALESCE((SELECT MAX(id) FROM abnormal_transaction_alert), 1));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>
