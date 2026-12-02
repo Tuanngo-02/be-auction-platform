@@ -61,6 +61,12 @@ class BiddingServiceTest {
     private UserRepository userRepository;
 
     @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private ProductImageRepository productImageRepository;
+
+    @Mock
     private RedissonClient redissonClient;
 
     @Mock
@@ -85,6 +91,8 @@ class BiddingServiceTest {
             walletTransactionRepository,
             notificationRepository,
             userRepository,
+            paymentRepository,
+            productImageRepository,
             redissonClient,
             messagingTemplate
         );
