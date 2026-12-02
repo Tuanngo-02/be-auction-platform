@@ -35,8 +35,9 @@ public class WalletController {
         return ResponseEntity.ok(ApiResponse.success(walletService.getOverview()));
     }
 
-    /** WAL-02: tạo giao dịch nạp tiền PENDING và trả URL cổng thanh toán. */
+    /** WAL-02: tạo giao dịch nạp tiền PENDING và trả URL cổng thanh toán (chỉ Bidder). */
     @PostMapping("/topups")
+    @PreAuthorize("hasAuthority('ROLE_BIDDER')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> createTopup(@RequestBody TopupRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(
             ApiResponse.created(
@@ -45,8 +46,9 @@ public class WalletController {
         );
     }
 
-    /** WAL-03: kết quả nạp tiền theo mã tham chiếu. */
+    /** WAL-03: kết quả nạp tiền theo mã tham chiếu (chỉ Bidder). */
     @GetMapping("/topups/{referenceCode}")
+    @PreAuthorize("hasAuthority('ROLE_BIDDER')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getTopup(@PathVariable("referenceCode") String referenceCode) {
         return ResponseEntity.ok(ApiResponse.success(walletService.getTopup(referenceCode)));
     }
