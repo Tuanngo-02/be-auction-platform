@@ -25,6 +25,10 @@ public interface AuctionRepository extends JpaRepository<Auction, Long>, JpaSpec
 
     List<Auction> findByProductIdIn(Collection<Long> productIds);
 
+    List<Auction> findByStatusAndStartAtLessThanEqual(String status, Instant now);
+
+    List<Auction> findByStatusAndEndAtLessThanEqual(String status, Instant now);
+
     boolean existsByProductIdAndStatusNotIn(Long productId, Collection<String> statuses);
 
     boolean existsByProductIdAndIdNotAndStatusNotIn(Long productId, Long id, Collection<String> statuses);
