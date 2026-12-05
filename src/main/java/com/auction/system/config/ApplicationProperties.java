@@ -19,6 +19,8 @@ public class ApplicationProperties {
 
     private final AiImage aiImage = new AiImage();
 
+    private final Popularity popularity = new Popularity();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -35,6 +37,10 @@ public class ApplicationProperties {
 
     public AiImage getAiImage() {
         return aiImage;
+    }
+
+    public Popularity getPopularity() {
+        return popularity;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -151,6 +157,20 @@ public class ApplicationProperties {
 
         public void setTimeoutMs(long timeoutMs) {
             this.timeoutMs = timeoutMs;
+        }
+    }
+
+    /** Tham số chạy nền của "Phiên hot"; trọng số công thức nằm trong bảng system_configuration. */
+    public static class Popularity {
+
+        private long refreshMs = 300000L;
+
+        public long getRefreshMs() {
+            return refreshMs;
+        }
+
+        public void setRefreshMs(long refreshMs) {
+            this.refreshMs = refreshMs;
         }
     }
 
