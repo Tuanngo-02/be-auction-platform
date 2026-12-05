@@ -27,6 +27,9 @@
     <include file="config/liquibase/changelog/20261202000013_align_order_payment_statuses.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261202000014_finance_admin_module.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261202000015_admin_accounts_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000016_popularity_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000017_user_event_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000018_watchlist_created_at.xml" relativeToChangelogFile="false"/>
     <!-- jhipster-needle-liquibase-add-changelog - JHipster will add liquibase changelogs here -->
     <!-- jhipster-needle-liquibase-add-constraints-changelog - JHipster will add liquibase constraints changelogs here -->
     <!-- jhipster-needle-liquibase-add-incremental-changelog - JHipster will add incremental liquibase changelogs here -->

@@ -235,3 +235,5 @@ application:
     service-url: ${AI_IMAGE_SERVICE_URL:http://localhost:8000}
     threshold: ${AI_IMAGE_THRESHOLD:0.85}
     timeout-ms: ${AI_IMAGE_TIMEOUT_MS:15000}
+  popularity:
+    refresh-ms: ${POPULARITY_REFRESH_MS:300000}

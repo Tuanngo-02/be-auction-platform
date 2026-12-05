@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Popularity-based "Phiên hot": trọng số công thức hot_score lưu trong system_configuration. -->
+    <changeSet id="20261206000016-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('popularity.weight.bidder', '1'),
+                ('popularity.weight.price', '1'),
+                ('popularity.weight.time', '4'),
+                ('popularity.top_size', '10')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>
+                DELETE FROM system_configuration
+                WHERE config_key IN ('popularity.weight.bidder', 'popularity.weight.price', 'popularity.weight.time', 'popularity.top_size');
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Index phục vụ query tính điểm: đếm bid hợp lệ theo phiên và lọc phiên ACTIVE theo giờ kết thúc. -->
+    <changeSet id="20261206000016-2" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists tableName="bid" indexName="ix_bid_auction_validity"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="bid" indexName="ix_bid_auction_validity">
+            <column name="auction_id"/>
+            <column name="validity_status"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="20261206000016-3" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists tableName="auction" indexName="ix_auction_status_end_at"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="auction" indexName="ix_auction_status_end_at">
+            <column name="status"/>
+            <column name="end_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

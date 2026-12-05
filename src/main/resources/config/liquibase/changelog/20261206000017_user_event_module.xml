@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Nhật ký hành vi người dùng (VIEW, WATCH, UNWATCH, JOIN, BID) để hiệu chỉnh trọng số / huấn luyện mô hình sau này. -->
+    <changeSet id="20261206000017-1" author="auction-system">
+        <createTable tableName="user_event">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false" primaryKeyName="pk_user_event"/>
+            </column>
+            <!-- null khi khách chưa đăng nhập xem phiên (VIEW). -->
+            <column name="user_id" type="bigint"/>
+            <column name="auction_id" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="event_type" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="timestamp" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="user_event"
+            baseColumnNames="user_id"
+            constraintName="fk_user_event_user"
+            referencedTableName="jhi_user"
+            referencedColumnNames="id"/>
+        <addForeignKeyConstraint
+            baseTableName="user_event"
+            baseColumnNames="auction_id"
+            constraintName="fk_user_event_auction"
+            referencedTableName="auction"
+            referencedColumnNames="id"/>
+        <createIndex tableName="user_event" indexName="ix_user_event_auction_type">
+            <column name="auction_id"/>
+            <column name="event_type"/>
+        </createIndex>
+        <createIndex tableName="user_event" indexName="ix_user_event_user_created">
+            <column name="user_id"/>
+            <column name="created_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>
