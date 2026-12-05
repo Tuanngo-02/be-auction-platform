@@ -17,6 +17,8 @@ public class ApplicationProperties {
 
     private final Cloudinary cloudinary = new Cloudinary();
 
+    private final AiImage aiImage = new AiImage();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -29,6 +31,10 @@ public class ApplicationProperties {
 
     public Cloudinary getCloudinary() {
         return cloudinary;
+    }
+
+    public AiImage getAiImage() {
+        return aiImage;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -105,6 +111,46 @@ public class ApplicationProperties {
 
         public void setFolderPrefix(String folderPrefix) {
             this.folderPrefix = folderPrefix;
+        }
+    }
+
+    public static class AiImage {
+
+        private boolean enabled = false;
+        private String serviceUrl = "http://localhost:8000";
+        private double threshold = 0.85;
+        private long timeoutMs = 15000L;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getServiceUrl() {
+            return serviceUrl;
+        }
+
+        public void setServiceUrl(String serviceUrl) {
+            this.serviceUrl = serviceUrl;
+        }
+
+        public double getThreshold() {
+            return threshold;
+        }
+
+        public void setThreshold(double threshold) {
+            this.threshold = threshold;
+        }
+
+        public long getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
         }
     }
 

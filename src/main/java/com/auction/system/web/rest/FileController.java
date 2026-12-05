@@ -1,12 +1,16 @@
 package com.auction.system.web.rest;
 
+import com.auction.system.service.AiImageCheckService;
 import com.auction.system.service.BadRequestServiceException;
 import com.auction.system.service.FileStorageService;
 import com.auction.system.service.ResourceNotFoundException;
 import com.auction.system.service.dto.ApiResponse;
 import com.auction.system.service.dto.FileUploadResponseDTO;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.util.Locale;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +23,16 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileController {
 
     private final FileStorageService fileStorageService;
+    private final AiImageCheckService aiImageCheckService;
 
     public FileController(FileStorageService fileStorageService) {
+        this(fileStorageService, null);
+    }
+
+    @Autowired
+    public FileController(FileStorageService fileStorageService, AiImageCheckService aiImageCheckService) {
         this.fileStorageService = fileStorageService;
+        this.aiImageCheckService = aiImageCheckService;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -33,14 +44,29 @@ public class FileController {
         if (file == null || file.isEmpty()) {
             throw new BadRequestServiceException("Tệp tải lên không được để trống", "file", "fileempty");
         }
-        try (InputStream inputStream = file.getInputStream()) {
+        try {
+            byte[] bytes = file.getBytes();
+            String normalizedPurpose = StringUtils.isBlank(purpose) ? "PRODUCT_IMAGE" : purpose.trim().toUpperCase(Locale.ROOT);
+            AiImageCheckService.AiCheckResult aiCheckResult = null;
+            if ("PRODUCT_IMAGE".equals(normalizedPurpose) && aiImageCheckService != null) {
+                aiCheckResult = aiImageCheckService.verifyProductImageBytesBeforeUpload(
+                    file.getOriginalFilename(),
+                    file.getContentType(),
+                    bytes
+                );
+            }
             FileUploadResponseDTO response = fileStorageService.store(
                 file.getOriginalFilename(),
                 file.getContentType(),
                 file.getSize(),
-                inputStream,
+                new ByteArrayInputStream(bytes),
                 purpose
             );
+            if (aiCheckResult != null && aiCheckResult.checked()) {
+                response.setAiGenerated(aiCheckResult.aiGenerated());
+                response.setAiProbability(aiCheckResult.fakeProbability());
+                response.setAiLabel(aiCheckResult.label());
+            }
             return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(response));
         } catch (IOException ex) {
             throw new BadRequestServiceException("Không thể đọc nội dung tệp tải lên", "file", "filereaderror");
