@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Bộ 12 danh mục mới. Cùng context "dev" với seed danh mục gốc (20261126000004).
+        Chỉ đổi tên khi tên vẫn là giá trị cũ, để không ghi đè nếu admin đã tự đổi.
+    -->
+    <changeSet id="20261206000019-1" author="auction-system" context="dev">
+        <comment>Đổi tên 3 danh mục có sẵn</comment>
+        <sql>
+            UPDATE category SET category_name = 'Đồng hồ' WHERE id = 1 AND category_name = 'Đồng hồ &amp; Trang sức';
+            UPDATE category SET category_name = 'Gốm sứ' WHERE id = 2 AND category_name = 'Đồ cổ &amp; Nghệ thuật';
+            UPDATE category SET category_name = 'Laptop &amp; Máy tính' WHERE id = 3 AND category_name = 'Công nghệ &amp; Điện tử';
+        </sql>
+        <rollback>
+            <sql>
+                UPDATE category SET category_name = 'Đồng hồ &amp; Trang sức' WHERE id = 1 AND category_name = 'Đồng hồ';
+                UPDATE category SET category_name = 'Đồ cổ &amp; Nghệ thuật' WHERE id = 2 AND category_name = 'Gốm sứ';
+                UPDATE category SET category_name = 'Công nghệ &amp; Điện tử' WHERE id = 3 AND category_name = 'Laptop &amp; Máy tính';
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="20261206000019-2" author="auction-system" context="dev">
+        <comment>Thêm 9 danh mục mới (id 4-12)</comment>
+        <sql>
+            INSERT INTO category (id, category_name) VALUES
+                (4, 'Trang sức'),
+                (5, 'Tranh &amp; Thư pháp'),
+                (6, 'Tượng &amp; Điêu khắc'),
+                (7, 'Đồ thủ công mỹ nghệ'),
+                (8, 'Tiền xu &amp; Tem'),
+                (9, 'Máy ảnh &amp; Ống kính'),
+                (10, 'Điện thoại &amp; Máy tính bảng'),
+                (11, 'Âm thanh &amp; Nhạc cụ'),
+                (12, 'Đồ sưu tầm khác')
+            ON CONFLICT DO NOTHING;
+            SELECT setval(pg_get_serial_sequence('category', 'id'), COALESCE((SELECT MAX(id) FROM category), 1));
+        </sql>
+        <rollback>
+            <sql>
+                DELETE FROM category WHERE id BETWEEN 4 AND 12 AND NOT EXISTS (SELECT 1 FROM product p WHERE p.category_id = category.id);
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="20261206000019-3" author="auction-system" context="dev">
+        <comment>Chuyển sản phẩm mẫu sang danh mục đúng loại (chỉ khi còn ở danh mục cũ)</comment>
+        <sql>
+            -- Nhẫn: Đồng hồ → Trang sức
+            UPDATE product SET category_id = 4 WHERE id IN (2004, 5004) AND category_id = 1;
+            -- Tranh sơn mài, tranh thêu: Gốm sứ → Tranh &amp; Thư pháp
+            UPDATE product SET category_id = 5 WHERE id IN (1002, 5002) AND category_id = 2;
+            -- Tượng đồng: Gốm sứ → Tượng &amp; Điêu khắc
+            UPDATE product SET category_id = 6 WHERE id = 1005 AND category_id = 2;
+            -- Máy ảnh: Laptop &amp; Máy tính → Máy ảnh &amp; Ống kính
+            UPDATE product SET category_id = 9 WHERE id IN (1003, 5003) AND category_id = 3;
+        </sql>
+        <rollback>
+            <sql>
+                UPDATE product SET category_id = 1 WHERE id IN (2004, 5004) AND category_id = 4;
+                UPDATE product SET category_id = 2 WHERE id IN (1002, 5002) AND category_id = 5;
+                UPDATE product SET category_id = 2 WHERE id = 1005 AND category_id = 6;
+                UPDATE product SET category_id = 3 WHERE id IN (1003, 5003) AND category_id = 9;
+            </sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
