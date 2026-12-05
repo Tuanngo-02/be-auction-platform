@@ -1,13 +1,21 @@
 package com.auction.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.auction.system.config.ApplicationProperties;
 import com.auction.system.domain.ImageAnalysis;
 import com.auction.system.domain.ProductImage;
 import com.auction.system.repository.ImageAnalysisRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +98,51 @@ class AiImageCheckServiceTest {
         assertThat(aiImageCheckService.computeAiCheckStatus(List.of(aiImage, missingImage), analyses)).isEqualTo(
             AiImageCheckService.STATUS_FAILED
         );
+    }
+
+    @Test
+    void verifyProductImageBytesBeforeUploadAllowsRealImageAndBlocksAiOrUnavailable() throws Exception {
+        ApplicationProperties props = new ApplicationProperties();
+        props.getAiImage().setEnabled(true);
+        props.getAiImage().setServiceUrl("http://localhost:8000");
+        props.getAiImage().setThreshold(0.85);
+
+        HttpClient httpClient = mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> realResp = mock(HttpResponse.class);
+        when(realResp.statusCode()).thenReturn(200);
+        when(realResp.body()).thenReturn("{\"isAiGenerated\":false,\"fakeProbability\":0.21}");
+
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> fakeResp = mock(HttpResponse.class);
+        when(fakeResp.statusCode()).thenReturn(200);
+        when(fakeResp.body()).thenReturn("{\"isAiGenerated\":true,\"fakeProbability\":0.91}");
+
+        AiImageCheckService enabledService = new AiImageCheckService(
+            imageAnalysisRepository,
+            props,
+            new ObjectMapper(),
+            null,
+            httpClient
+        );
+
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+            .thenReturn(realResp)
+            .thenReturn(fakeResp)
+            .thenThrow(new IOException("Connection refused"));
+
+        // Real image passes
+        enabledService.verifyProductImageBytesBeforeUpload("real.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+
+        // >= 85% AI image blocked before Cloudinary
+        assertThatThrownBy(() -> enabledService.verifyProductImageBytesBeforeUpload("fake.jpg", "image/jpeg", new byte[] { 1, 2, 3 }))
+            .isInstanceOf(BadRequestServiceException.class)
+            .hasMessageContaining("91%");
+
+        // AI service unavailable blocked before Cloudinary
+        assertThatThrownBy(() -> enabledService.verifyProductImageBytesBeforeUpload("err.jpg", "image/jpeg", new byte[] { 1, 2, 3 }))
+            .isInstanceOf(BadRequestServiceException.class)
+            .hasMessageContaining("Không thể kiểm tra xác thực ảnh AI");
     }
 
     private ProductImage buildImage(Long id) {

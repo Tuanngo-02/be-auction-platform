@@ -11,6 +11,9 @@ public class FileUploadResponseDTO implements Serializable {
     private String fileUrl;
     private String fileName;
     private long size;
+    private Boolean aiGenerated;
+    private Double aiProbability;
+    private String aiLabel;
 
     public FileUploadResponseDTO() {}
 
@@ -42,5 +45,29 @@ public class FileUploadResponseDTO implements Serializable {
 
     public void setSize(long size) {
         this.size = size;
+    }
+
+    public Boolean getAiGenerated() {
+        return aiGenerated;
+    }
+
+    public void setAiGenerated(Boolean aiGenerated) {
+        this.aiGenerated = aiGenerated;
+    }
+
+    public Double getAiProbability() {
+        return aiProbability;
+    }
+
+    public void setAiProbability(Double aiProbability) {
+        this.aiProbability = aiProbability;
+    }
+
+    public String getAiLabel() {
+        return aiLabel;
+    }
+
+    public void setAiLabel(String aiLabel) {
+        this.aiLabel = aiLabel;
     }
 }
