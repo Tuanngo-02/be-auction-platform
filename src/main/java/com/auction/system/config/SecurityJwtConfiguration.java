@@ -83,7 +83,8 @@ public class SecurityJwtConfiguration {
     }
 
     private SecretKey getSecretKey() {
-        byte[] keyBytes = Base64.from(jwtKey).decode();
+        // Bỏ mọi khoảng trắng/xuống dòng (CRLF khi khóa sinh trên Windows hoặc dán thành nhiều dòng)
+        byte[] keyBytes = Base64.from(jwtKey.replaceAll("\\s", "")).decode();
         return new SecretKeySpec(keyBytes, 0, keyBytes.length, JWT_ALGORITHM.getName());
     }
 }

@@ -80,6 +80,18 @@ server:
 # ===================================================================
 
 jhipster:
+  # CORS cho FE ở domain khác (vd. Vercel). Cấp qua biến môi trường, phân tách bằng dấu phẩy:
+  #   CORS_ALLOWED_ORIGINS=https://auction.vercel.app,https://www.example.com
+  #   CORS_ALLOWED_ORIGIN_PATTERNS=https://*-tuanngo-02.vercel.app   (tùy chọn, cho các bản preview)
+  # Để trống cả hai thì không bật CORS (chỉ gọi được từ cùng domain).
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
+    allowed-methods: '*'
+    allowed-headers: '*'
+    exposed-headers: 'Authorization,Link,X-Total-Count,X-${jhipster.clientApp.name}-alert,X-${jhipster.clientApp.name}-error,X-${jhipster.clientApp.name}-params'
+    allow-credentials: true
+    max-age: 1800
   http:
     cache: # Used by the CachingHttpHeadersFilter
       timeToLiveInDays: 1461
