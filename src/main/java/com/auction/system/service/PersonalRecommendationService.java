@@ -6,6 +6,7 @@ import com.auction.system.domain.Product;
 import com.auction.system.domain.User;
 import com.auction.system.domain.UserInterestEmbedding;
 import com.auction.system.repository.AuctionRepository;
+import com.auction.system.repository.BidRepository;
 import com.auction.system.repository.PersonalRecommendationRepository;
 import com.auction.system.repository.PersonalRecommendationRepository.UserEventRow;
 import com.auction.system.repository.ProductRepository;
@@ -15,6 +16,7 @@ import com.auction.system.service.CategoryAffinityConfigService.CategoryAffinity
 import com.auction.system.service.CategoryAffinityService.ExploreCategory;
 import com.auction.system.service.PersonalConfigService.PersonalConfig;
 import com.auction.system.service.dto.InterestsDTO;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -38,13 +40,18 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <pre>
  * p     = normalize( Σ w_act × 0.5^(k / H) × vector(sản phẩm của phiên k) )   k = 0 là phiên gần nhất, tối đa N phiên
- * score = dot(p, vector) + w_category × ưa_danh_mục + w_brand × ưa_thương_hiệu
+ * score = dot(p, vector) + w_category × ưa_danh_mục + w_brand × ưa_thương_hiệu + w_price × exp(−z²/2)
+ * z     = (ln giá_hiện_tại − μ) / σ        μ, σ: trung bình / độ lệch chuẩn có trọng số của ln(giá) trong lịch sử
  * </pre>
  *
  * <ul>
  *   <li>Gộp theo phiên: mỗi phiên lấy trọng số lớn nhất trong các hành động; UNWATCH hủy các WATCH trước đó.</li>
  *   <li>ưa_danh_mục / ưa_thương_hiệu: tỉ lệ (w_act × 0.5^(k/H)) của danh mục / thương hiệu trong lịch sử.</li>
  *   <li>Loại phiên người dùng đã bid, đăng ký / đặt cọc, đang theo dõi và phiên của chính họ. Thiếu thì bù bằng "Phiên hot".</li>
+ *   <li>Tầm giá (chỉ nguồn HISTORY): giá hiện tại = bid hợp lệ cao nhất, chưa có bid thì giá khởi điểm. Cần ít nhất
+ *       {@code personal.price.min_items} phiên có giá; σ không nhỏ hơn {@code personal.price.min_sigma}.</li>
+ *   <li>Đa dạng: lấy {@code personal.diversity.pool_size} phiên điểm cao nhất rồi chọn lại bằng MMR
+ *       ({@code personal.diversity.lambda}, xem {@link MmrReranker}) trước khi chèn thẻ khám phá.</li>
  *   <li>Khám phá (nguồn HISTORY / INTERESTS): {@code cf.category.explore_slots} chỗ ở {@code cf.category.explore_positions} dành cho
  *       phiên thuộc danh mục liên quan mà người dùng chưa thích (xem {@link CategoryAffinityService}), mỗi danh mục tối đa 1 phiên,
  *       chọn phiên gần vector sở thích nhất. Thiếu thì trả chỗ lại cho danh sách chính.</li>
@@ -62,6 +69,8 @@ public class PersonalRecommendationService {
     public static final String REASON_PERSONAL = "PERSONAL";
     public static final String REASON_EXPLORE = "EXPLORE";
 
+    private static final String BID_VALID = "VALID";
+
     /** Số sự kiện gần nhất đọc từ user_event trước khi gộp theo phiên. */
     static final int EVENT_SCAN_LIMIT = 500;
 
@@ -69,7 +78,15 @@ public class PersonalRecommendationService {
     public record ForYouResult(String source, List<Map<String, Object>> items) {}
 
     /** Vector sở thích + mức ưa danh mục / thương hiệu. */
-    record Profile(String source, float[] vector, Map<Long, Double> categoryPref, Map<String, Double> brandPref) {}
+    /** {@code priceMu}, {@code priceSigma}: tầm giá ln(VNĐ) của người dùng; null = không chấm điểm giá. */
+    record Profile(
+        String source,
+        float[] vector,
+        Map<Long, Double> categoryPref,
+        Map<String, Double> brandPref,
+        Double priceMu,
+        Double priceSigma
+    ) {}
 
     /** Một phiên trong lịch sử sau khi gộp. */
     record HistoryItem(Long auctionId, double weight, Instant lastAt) {}
@@ -78,6 +95,7 @@ public class PersonalRecommendationService {
     private final PersonalRecommendationRepository personalRepository;
     private final AuctionRepository auctionRepository;
     private final ProductRepository productRepository;
+    private final BidRepository bidRepository;
     private final UserInterestEmbeddingRepository interestEmbeddingRepository;
     private final ProductVectorCache vectorCache;
     private final PersonalConfigService configService;
@@ -93,6 +111,7 @@ public class PersonalRecommendationService {
         PersonalRecommendationRepository personalRepository,
         AuctionRepository auctionRepository,
         ProductRepository productRepository,
+        BidRepository bidRepository,
         UserInterestEmbeddingRepository interestEmbeddingRepository,
         ProductVectorCache vectorCache,
         PersonalConfigService configService,
@@ -106,6 +125,7 @@ public class PersonalRecommendationService {
         this.personalRepository = personalRepository;
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
+        this.bidRepository = bidRepository;
         this.interestEmbeddingRepository = interestEmbeddingRepository;
         this.vectorCache = vectorCache;
         this.configService = configService;
@@ -327,6 +347,8 @@ public class PersonalRecommendationService {
             .stream()
             .collect(Collectors.toMap(Auction::getId, Function.identity()));
         Map<Long, Product> products = productsOf(auctions.values());
+        Map<Long, Double> prices = cfg.weightPrice() > 0 ? currentPrices(auctions.values()) : Map.of();
+        List<double[]> pricePoints = new ArrayList<>();
 
         float[] sum = null;
         Map<Long, Double> categoryPref = new HashMap<>();
@@ -341,6 +363,10 @@ public class PersonalRecommendationService {
             }
             double coef = item.weight() * Math.pow(0.5, k / cfg.halfLife());
             total += coef;
+            Double price = prices.get(auction.getId());
+            if (price != null) {
+                pricePoints.add(new double[] { coef, Math.log(price) });
+            }
             if (product.getCategoryId() != null) {
                 categoryPref.merge(product.getCategoryId(), coef, Double::sum);
             }
@@ -369,7 +395,62 @@ public class PersonalRecommendationService {
         final double t = total;
         categoryPref.replaceAll((key, v) -> v / t);
         brandPref.replaceAll((key, v) -> v / t);
-        return new Profile(SOURCE_HISTORY, p, categoryPref, brandPref);
+        double[] range = priceRange(pricePoints, cfg);
+        return new Profile(SOURCE_HISTORY, p, categoryPref, brandPref, range == null ? null : range[0], range == null ? null : range[1]);
+    }
+
+    /** [μ, σ] có trọng số của ln(giá); null nếu ít hơn {@code personal.price.min_items} điểm. */
+    static double[] priceRange(List<double[]> points, PersonalConfig cfg) {
+        if (points.size() < cfg.priceMinItems()) {
+            return null;
+        }
+        double w = 0;
+        double mean = 0;
+        for (double[] pt : points) {
+            w += pt[0];
+            mean += pt[0] * pt[1];
+        }
+        if (w <= 0) {
+            return null;
+        }
+        mean /= w;
+        double var = 0;
+        for (double[] pt : points) {
+            var += pt[0] * (pt[1] - mean) * (pt[1] - mean);
+        }
+        double sigma = Math.max(Math.sqrt(var / w), cfg.priceMinSigma());
+        return new double[] { mean, sigma };
+    }
+
+    /** exp(−z²/2), z = (ln giá − μ) / σ; 0 nếu thiếu tầm giá hoặc giá. */
+    static double priceFit(Double price, Double mu, Double sigma) {
+        if (price == null || price <= 0 || mu == null || sigma == null || sigma <= 0) {
+            return 0;
+        }
+        double z = (Math.log(price) - mu) / sigma;
+        return Math.exp(-0.5 * z * z);
+    }
+
+    /** Giá hiện tại (VNĐ) của từng phiên: bid hợp lệ cao nhất, chưa có bid thì giá khởi điểm; bỏ giá ≤ 0. */
+    Map<Long, Double> currentPrices(java.util.Collection<Auction> auctions) {
+        List<Long> ids = auctions.stream().map(Auction::getId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> maxBid = new HashMap<>();
+        for (BidRepository.AuctionBidStatsProjection s : bidRepository.findBidStatsByAuctionIdsAndValidityStatus(ids, BID_VALID)) {
+            if (s.getAuctionId() != null && s.getMaxBidAmount() != null) {
+                maxBid.put(s.getAuctionId(), s.getMaxBidAmount());
+            }
+        }
+        Map<Long, Double> result = new HashMap<>();
+        for (Auction a : auctions) {
+            BigDecimal price = maxBid.getOrDefault(a.getId(), a.getStartingPrice());
+            if (price != null && price.signum() > 0) {
+                result.put(a.getId(), price.doubleValue());
+            }
+        }
+        return result;
     }
 
     Profile profileFromInterests(User user) {
@@ -394,7 +475,7 @@ public class PersonalRecommendationService {
         for (Long id : ids) {
             categoryPref.put(id, 1.0 / ids.size());
         }
-        return new Profile(SOURCE_INTERESTS, p, categoryPref, Map.of());
+        return new Profile(SOURCE_INTERESTS, p, categoryPref, Map.of(), null, null);
     }
 
     // ------------------------------------------------------------------ Chấm điểm
@@ -416,7 +497,10 @@ public class PersonalRecommendationService {
             return List.of();
         }
         Map<Long, Product> products = productsOf(candidates);
+        boolean usePrice = cfg.weightPrice() > 0 && profile.priceMu() != null && profile.priceSigma() != null;
+        Map<Long, Double> prices = usePrice ? currentPrices(candidates) : Map.of();
         Map<Long, Double> scores = new HashMap<>();
+        Map<Long, float[]> vectors = new HashMap<>();
         List<Auction> scored = new ArrayList<>();
         for (Auction a : candidates) {
             Product p = products.get(a.getProductId());
@@ -432,7 +516,11 @@ public class PersonalRecommendationService {
             if (brand != null) {
                 score += cfg.weightBrand() * profile.brandPref().getOrDefault(brand, 0d);
             }
+            if (usePrice) {
+                score += cfg.weightPrice() * priceFit(prices.get(a.getId()), profile.priceMu(), profile.priceSigma());
+            }
             scores.put(a.getId(), score);
+            vectors.put(a.getId(), vec);
             scored.add(a);
         }
         scored.sort(
@@ -440,7 +528,9 @@ public class PersonalRecommendationService {
                 .reversed()
                 .thenComparing(Auction::getId, Comparator.naturalOrder())
         );
-        List<Auction> top = scored.size() > size ? scored.subList(0, size) : scored;
+        int poolSize = Math.max(cfg.diversityPoolSize(), size);
+        List<Auction> pool = scored.size() > poolSize ? scored.subList(0, poolSize) : scored;
+        List<Auction> top = MmrReranker.rerank(pool, a -> scores.get(a.getId()), a -> vectors.get(a.getId()), size, cfg.diversityLambda());
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> raw : publicAuctionService.buildAuctionCards(top)) {
             Map<String, Object> card = new LinkedHashMap<>(raw);

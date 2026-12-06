@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Đa dạng hóa kết quả (MMR) cho "Phiên tương tự" và "Dành cho bạn"; điểm "hợp tầm giá" cho "Dành cho bạn". -->
+    <changeSet id="20261206000025-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('content.diversity.lambda', '0.7'),
+                ('content.diversity.pool_size', '50'),
+                ('personal.diversity.lambda', '0.7'),
+                ('personal.diversity.pool_size', '50'),
+                ('personal.weight.price', '0.1'),
+                ('personal.price.min_items', '2'),
+                ('personal.price.min_sigma', '0.5')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>
+                DELETE FROM system_configuration WHERE config_key IN (
+                    'content.diversity.lambda', 'content.diversity.pool_size',
+                    'personal.diversity.lambda', 'personal.diversity.pool_size',
+                    'personal.weight.price', 'personal.price.min_items', 'personal.price.min_sigma'
+                );
+            </sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

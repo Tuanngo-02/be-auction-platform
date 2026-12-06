@@ -163,6 +163,8 @@ class ForYouResourceIT {
             jdbcTemplate.update("INSERT INTO user_event (user_id, auction_id, event_type, created_at) VALUES (?, ?, 'VIEW', ?)", u, Y2, t);
         }
         categoryAffinityService.refresh();
+        // λ = 1: tắt MMR để Y2 (khác hẳn A) không lọt vào danh sách chính, chỉ có thể đến từ khám phá.
+        jdbcTemplate.update("UPDATE system_configuration SET config_value = '1' WHERE config_key = 'personal.diversity.lambda'");
 
         // limit 4: chỉ vị trí 4 dùng được (8 > 4). Danh sách chính A, C, E; vị trí 4 là Y2 (EXPLORE · vì bạn quan tâm X).
         mockMvc

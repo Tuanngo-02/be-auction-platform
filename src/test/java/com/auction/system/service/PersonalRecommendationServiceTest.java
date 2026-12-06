@@ -10,6 +10,8 @@ import com.auction.system.domain.Product;
 import com.auction.system.domain.User;
 import com.auction.system.domain.UserInterestEmbedding;
 import com.auction.system.repository.AuctionRepository;
+import com.auction.system.repository.BidRepository;
+import com.auction.system.repository.BidRepository.AuctionBidStatsProjection;
 import com.auction.system.repository.PersonalRecommendationRepository;
 import com.auction.system.repository.PersonalRecommendationRepository.UserEventRow;
 import com.auction.system.repository.ProductRepository;
@@ -20,11 +22,15 @@ import com.auction.system.service.CategoryAffinityService.ExploreCategory;
 import com.auction.system.service.PersonalConfigService.PersonalConfig;
 import com.auction.system.service.PersonalRecommendationService.ForYouResult;
 import com.auction.system.service.PersonalRecommendationService.HistoryItem;
+import com.auction.system.service.PersonalRecommendationService.Profile;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,6 +79,9 @@ class PersonalRecommendationServiceTest {
     private ProductRepository productRepository;
 
     @Mock
+    private BidRepository bidRepository;
+
+    @Mock
     private UserInterestEmbeddingRepository interestEmbeddingRepository;
 
     @Mock
@@ -98,6 +107,7 @@ class PersonalRecommendationServiceTest {
     private final Map<Long, Product> products = new LinkedHashMap<>();
     private final Map<Long, float[]> vectors = new LinkedHashMap<>();
     private final Set<Long> excluded = new HashSet<>();
+    private final Map<Long, BigDecimal> maxBids = new HashMap<>();
     private final User user = new User();
     private PersonalRecommendationService service;
 
@@ -109,6 +119,7 @@ class PersonalRecommendationServiceTest {
             personalRepository,
             auctionRepository,
             productRepository,
+            bidRepository,
             interestEmbeddingRepository,
             vectorCache,
             configService,
@@ -134,7 +145,19 @@ class PersonalRecommendationServiceTest {
         add(HOT2, CAT_DECOR, "Tượng đồng", "", null);
 
         lenient().when(userRepository.findOneByLogin(LOGIN)).thenReturn(Optional.of(user));
-        lenient().when(configService.getConfig()).thenReturn(PersonalConfig.defaults());
+        // Các test cũ chạy với λ = 1 và weight.price = 0 (hành vi trước MMR / tầm giá); test mới tự đổi cấu hình.
+        lenient().when(configService.getConfig()).thenReturn(config(1.0, 0));
+        lenient()
+            .when(bidRepository.findBidStatsByAuctionIdsAndValidityStatus(anyCollection(), eq("VALID")))
+            .thenAnswer(inv -> {
+                List<AuctionBidStatsProjection> rows = new ArrayList<>();
+                for (Long id : (Collection<Long>) inv.getArgument(0)) {
+                    if (maxBids.containsKey(id)) {
+                        rows.add(stats(id, maxBids.get(id)));
+                    }
+                }
+                return rows;
+            });
         // Mặc định: khám phá bật (2 chỗ ở vị trí 4, 8) nhưng chưa có liên kết danh mục nào.
         lenient().when(affinityConfigService.getConfig()).thenReturn(CategoryAffinityConfig.defaults());
         lenient()
@@ -491,7 +514,152 @@ class PersonalRecommendationServiceTest {
             .containsExactly(1L, 2L, 3L, 99L, 4L, 5L);
     }
 
+    // ------------------------------------------------------------------ đa dạng hóa + tầm giá
+
+    private static final long PRICY = 71L; // 500 triệu
+    private static final long FIT = 72L; // 7 triệu
+
+    private static PersonalConfig config(double lambda, double weightPrice) {
+        PersonalConfig d = PersonalConfig.defaults();
+        return new PersonalConfig(
+            d.halfLife(),
+            d.maxHistory(),
+            d.weightCategory(),
+            d.weightBrand(),
+            d.minActions(),
+            d.topSize(),
+            d.eventBid(),
+            d.eventJoin(),
+            d.eventWatch(),
+            d.eventView(),
+            d.maxCategories(),
+            lambda,
+            d.diversityPoolSize(),
+            weightPrice,
+            d.priceMinItems(),
+            d.priceMinSigma()
+        );
+    }
+
+    private static long millions(long m) {
+        return m * 1_000_000L;
+    }
+
+    /** Lịch sử: bid W1 (6 tr), W2 (8 tr), xem G1 (9 tr). Hai ứng viên giống hệt nhau, chỉ khác giá (chưa ai bid). */
+    private void priceHistory() {
+        maxBids.put(W1, BigDecimal.valueOf(millions(6)));
+        maxBids.put(W2, BigDecimal.valueOf(millions(8)));
+        maxBids.put(G1, BigDecimal.valueOf(millions(9)));
+        add(PRICY, CAT_WATCH, "Đồng hồ A", "", 0.9f, 0.3f, 0.3166f);
+        add(FIT, CAT_WATCH, "Đồng hồ B", "", 0.9f, 0.3f, 0.3166f);
+        auctions.get(PRICY).setStartingPrice(BigDecimal.valueOf(millions(500)));
+        auctions.get(FIT).setStartingPrice(BigDecimal.valueOf(millions(7)));
+        events(event(W1, "BID", 30), event(W2, "BID", 20), event(G1, "VIEW", 5));
+        excluded.addAll(List.of(W1, W2));
+    }
+
+    @Test
+    void candidateInPriceRangeBeatsExpensiveTwin() {
+        priceHistory();
+        when(configService.getConfig()).thenReturn(PersonalConfig.defaults());
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        assertThat(result.source()).isEqualTo(PersonalRecommendationService.SOURCE_HISTORY);
+        // Cùng cosine, cùng danh mục; FIT (7 tr, giá khởi điểm vì chưa có bid) hợp tầm 6–9 tr hơn PRICY (500 tr).
+        assertThat(ids(result).indexOf(FIT)).isLessThan(ids(result).indexOf(PRICY));
+        double fitScore = (Double) result.items().get(ids(result).indexOf(FIT)).get("score");
+        double pricyScore = (Double) result.items().get(ids(result).indexOf(PRICY)).get("score");
+        assertThat(fitScore - pricyScore).isGreaterThan(0.09);
+    }
+
+    @Test
+    void priceOffAndLambdaOneKeepsOldOrder() {
+        priceHistory();
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        // Không chấm giá: hai ứng viên bằng điểm, hòa thì theo mã phiên (PRICY = 71 trước FIT = 72).
+        assertThat(ids(result).indexOf(PRICY)).isEqualTo(ids(result).indexOf(FIT) - 1);
+        verifyNoInteractions(bidRepository);
+    }
+
+    @Test
+    void priceRangeNeedsMinItems() {
+        maxBids.put(W1, BigDecimal.valueOf(millions(6)));
+        List<HistoryItem> history = PersonalRecommendationService.mergeHistory(
+            List.of(event(W1, "BID", 30), event(W2, "BID", 20), event(G1, "VIEW", 5)),
+            PersonalConfig.defaults()
+        );
+
+        Profile profile = service.profileFromHistory(history, PersonalConfig.defaults());
+
+        assertThat(profile).isNotNull();
+        assertThat(profile.priceMu()).isNull();
+        assertThat(profile.priceSigma()).isNull();
+    }
+
+    @Test
+    void samePriceRaisesSigmaToMinimum() {
+        for (long id : new long[] { W1, W2, G1 }) {
+            maxBids.put(id, BigDecimal.valueOf(millions(8)));
+        }
+        List<HistoryItem> history = PersonalRecommendationService.mergeHistory(
+            List.of(event(W1, "BID", 30), event(W2, "BID", 20), event(G1, "VIEW", 5)),
+            PersonalConfig.defaults()
+        );
+
+        Profile profile = service.profileFromHistory(history, PersonalConfig.defaults());
+
+        assertThat(profile.priceMu()).isCloseTo(Math.log(millions(8)), org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(profile.priceSigma()).isEqualTo(0.5);
+    }
+
+    @Test
+    void interestsSourceHasNoPriceScore() {
+        user.setInterests(InterestsCodec.encodeDone(List.of(CAT_DECOR), "bình gốm", NOW));
+        when(interestEmbeddingRepository.findById(USER_ID)).thenReturn(
+            Optional.of(new UserInterestEmbedding(USER_ID, "test-model", "h", new float[] { 0f, 0.1f, 0.995f }, NOW))
+        );
+        when(configService.getConfig()).thenReturn(PersonalConfig.defaults());
+
+        ForYouResult result = service.getForYou(LOGIN, 2);
+
+        assertThat(result.source()).isEqualTo(PersonalRecommendationService.SOURCE_INTERESTS);
+        assertThat(ids(result)).first().isEqualTo(VASE);
+        verifyNoInteractions(bidRepository);
+    }
+
+    @Test
+    void priceFitFormula() {
+        double mu = Math.log(millions(8));
+        assertThat(PersonalRecommendationService.priceFit((double) millions(8), mu, 0.5)).isEqualTo(1.0);
+        // ln(500/8) / 0.5 ≈ 8.27 → exp(−34) ≈ 0.
+        assertThat(PersonalRecommendationService.priceFit((double) millions(500), mu, 0.5)).isLessThan(1e-10);
+        assertThat(PersonalRecommendationService.priceFit(null, mu, 0.5)).isZero();
+        assertThat(PersonalRecommendationService.priceFit((double) millions(8), null, null)).isZero();
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static AuctionBidStatsProjection stats(long auctionId, BigDecimal max) {
+        return new AuctionBidStatsProjection() {
+            @Override
+            public Long getAuctionId() {
+                return auctionId;
+            }
+
+            @Override
+            public BigDecimal getMaxBidAmount() {
+                return max;
+            }
+
+            @Override
+            public long getBidCount() {
+                return 1;
+            }
+        };
+    }
 
     private void add(long auctionId, long categoryId, String name, String brand, float... vector) {
         Product p = new Product();
