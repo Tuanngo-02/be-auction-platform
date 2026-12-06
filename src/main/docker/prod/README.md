@@ -41,8 +41,15 @@ nano .env
 ```
 
 Bắt buộc: `API_DOMAIN`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, `JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET`,
-`POSTGRES_PASSWORD`, `REDIS_PASSWORD`. Các mục mail, Cloudinary, SePay điền như khi chạy local.
-Cổng thanh toán giả lập: `PAYMENT_SANDBOX_ENABLED=true` (bật) / `false` (tắt), sửa xong chạy lại `docker compose ... up -d`.
+`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`. Các mục mail, Cloudinary, SePay điền như khi chạy local.
+
+**Tài khoản Super Admin:** dữ liệu khởi tạo của JHipster có sẵn `admin/admin` và `user/user`. Ở prod, khi backend khởi động:
+
+- `admin` còn mật khẩu mặc định → đổi sang `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` (từ 12 ký tự), đăng nhập bằng email đó.
+  Thiếu cả hai biến thì tài khoản bị khóa; chỉ đặt 1 biến, email sai hoặc mật khẩu quá ngắn thì backend dừng và báo lỗi trong log.
+- `user` còn mật khẩu mặc định → luôn bị khóa.
+- Đã đổi xong thì các biến trên không còn tác dụng; có thể xóa `SUPER_ADMIN_PASSWORD` khỏi `.env`, đổi mật khẩu trong ứng dụng.
+  Cổng thanh toán giả lập: `PAYMENT_SANDBOX_ENABLED=true` (bật) / `false` (tắt), sửa xong chạy lại `docker compose ... up -d`.
 
 ## 4. Khởi động
 
