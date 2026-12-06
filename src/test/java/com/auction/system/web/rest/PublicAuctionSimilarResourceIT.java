@@ -110,14 +110,15 @@ class PublicAuctionSimilarResourceIT {
         applicationProperties.getAiRecommend().setEnabled(true);
         similarAuctionService.reload();
         try {
-            // C: 0.9 + 0.1 (cùng danh mục) = 1.0; E: 0 + 0.1 = 0.1. F (PAUSED), G (hết giờ), B/D (chưa có vector) bị loại.
+            // content.weight.category = 0.05 (changelog 000024). C: 0.9 + 0.05 = 0.95; E: 0 + 0.05 = 0.05.
+            // F (PAUSED), G (hết giờ), B/D (chưa có vector) bị loại.
             mockMvc
                 .perform(get("/api/auctions/{id}/similar", A))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].auctionId", contains((int) C, (int) E)))
                 .andExpect(jsonPath("$.data[*].similarityMode", everyItem(is("CONTENT"))))
-                .andExpect(jsonPath("$.data[0].score", is(1.0)))
-                .andExpect(jsonPath("$.data[1].score", is(0.1)));
+                .andExpect(jsonPath("$.data[0].score", is(0.95)))
+                .andExpect(jsonPath("$.data[1].score", is(0.05)));
         } finally {
             embeddingRepository.deleteAll();
             similarAuctionService.reload();

@@ -1,8 +1,10 @@
 package com.auction.system.service;
 
 import com.auction.system.config.ApplicationProperties;
+import com.auction.system.domain.Category;
 import com.auction.system.domain.Product;
 import com.auction.system.domain.ProductEmbedding;
+import com.auction.system.repository.CategoryRepository;
 import com.auction.system.repository.ProductEmbeddingRepository;
 import com.auction.system.repository.ProductEmbeddingRepository.EmbeddingStateProjection;
 import com.auction.system.repository.ProductRepository;
@@ -30,7 +32,9 @@ import org.springframework.stereotype.Service;
 /**
  * Đồng bộ vector nội dung của sản phẩm APPROVED với ai-recommend-service.
  * Kèm vector sở thích người dùng (xem {@link UserInterestEmbeddingService}).
- * Chỉ gửi sản phẩm chưa có vector, đã đổi nội dung (source_hash) hoặc được sinh bằng mô hình khác.
+ * Văn bản gửi sang E5: tên (đã có tiền tố danh mục, ví dụ "Gốm sứ: Lọ sứ men lam cổ") + thương hiệu + mô tả.
+ * Chỉ gửi sản phẩm chưa có vector, đã đổi nội dung (source_hash) hoặc được sinh bằng mô hình khác; vì hash tính trên
+ * tên đã có tiền tố nên đổi danh mục của sản phẩm hoặc đổi tên danh mục cũng làm vector được tạo lại.
  * Dịch vụ AI tắt/lỗi thì bỏ qua lượt này, lượt sau thử lại.
  */
 @Service
@@ -49,6 +53,7 @@ public class ProductEmbeddingSyncService {
     }
 
     private final ProductRepository productRepository;
+    private final CategoryRepository categoryRepository;
     private final ProductEmbeddingRepository embeddingRepository;
     private final AiRecommendClient client;
     private final ProductVectorCache vectorCache;
@@ -57,6 +62,7 @@ public class ProductEmbeddingSyncService {
 
     public ProductEmbeddingSyncService(
         ProductRepository productRepository,
+        CategoryRepository categoryRepository,
         ProductEmbeddingRepository embeddingRepository,
         AiRecommendClient client,
         ProductVectorCache vectorCache,
@@ -64,6 +70,7 @@ public class ProductEmbeddingSyncService {
         ApplicationProperties applicationProperties
     ) {
         this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
         this.embeddingRepository = embeddingRepository;
         this.client = client;
         this.vectorCache = vectorCache;
@@ -101,6 +108,14 @@ public class ProductEmbeddingSyncService {
             .stream()
             .collect(Collectors.toMap(EmbeddingStateProjection::getProductId, Function.identity()));
 
+        // Nạp tên danh mục một lần mỗi lượt đồng bộ.
+        Map<Long, String> categoryNames = new HashMap<>();
+        for (Category c : categoryRepository.findAll()) {
+            if (c.getId() != null && c.getCategoryName() != null) {
+                categoryNames.put(c.getId(), c.getCategoryName());
+            }
+        }
+
         List<EmbedItem> pending = new ArrayList<>();
         Map<Long, String> hashes = new HashMap<>();
         for (Product p : products) {
@@ -109,15 +124,16 @@ public class ProductEmbeddingSyncService {
             String brand = StringUtils.trimToEmpty(parts.brand());
             String description = StringUtils.trimToEmpty(parts.description());
             if (name.isEmpty() && brand.isEmpty() && description.isEmpty()) {
-                continue;
+                continue; // kiểm tra TRƯỚC khi thêm tiền tố danh mục
             }
-            String hash = sourceHash(name, brand, description);
+            String embedName = embedName(categoryNames.get(p.getCategoryId()), name);
+            String hash = sourceHash(embedName, brand, description);
             EmbeddingStateProjection state = states.get(p.getId());
             if (state != null && Objects.equals(state.getSourceHash(), hash) && Objects.equals(state.getModel(), model)) {
                 continue;
             }
             hashes.put(p.getId(), hash);
-            pending.add(new EmbedItem(p.getId(), name, brand, description));
+            pending.add(new EmbedItem(p.getId(), embedName, brand, description));
         }
 
         int embedded = 0;
@@ -153,7 +169,23 @@ public class ProductEmbeddingSyncService {
         return new SyncResult(pending.size(), embedded, false);
     }
 
-    /** SHA-256 (hex) của tên + "\n" + thương hiệu + "\n" + mô tả. */
+    /** "Gốm sứ: Lọ sứ men lam cổ". Thiếu danh mục thì giữ nguyên tên; thiếu tên thì chỉ dùng danh mục. */
+    static String embedName(String categoryName, String name) {
+        String c = StringUtils.trimToEmpty(categoryName);
+        String n = StringUtils.trimToEmpty(name);
+        if (c.isEmpty()) {
+            return n;
+        }
+        if (n.isEmpty()) {
+            return c;
+        }
+        return c + ": " + n;
+    }
+
+    /**
+     * SHA-256 (hex) của tên + "\n" + thương hiệu + "\n" + mô tả. Với sản phẩm, tên là tên đã có tiền tố danh mục
+     * ({@link #embedName}); vector sở thích dùng lại hàm này với tên = các danh mục đã chọn.
+     */
     static String sourceHash(String name, String brand, String description) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

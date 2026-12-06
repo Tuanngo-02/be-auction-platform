@@ -19,7 +19,8 @@ public class ContentConfigService {
     public static final String KEY_WEIGHT_BRAND = "content.weight.brand";
     public static final String KEY_TOP_SIZE = "content.top_size";
 
-    public static final double DEFAULT_WEIGHT_CATEGORY = 0.1;
+    /** 0.05 (trước đây 0.1): tên danh mục đã nằm trong văn bản E5 nên giảm điểm cộng để tránh tính trùng. */
+    public static final double DEFAULT_WEIGHT_CATEGORY = 0.05;
     public static final double DEFAULT_WEIGHT_BRAND = 0.1;
     public static final int DEFAULT_TOP_SIZE = 10;
     public static final int MAX_TOP_SIZE = 50;
