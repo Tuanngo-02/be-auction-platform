@@ -1,0 +1,346 @@
+package com.auction.system.service;
+
+import com.auction.system.config.ApplicationProperties;
+import com.auction.system.domain.Auction;
+import com.auction.system.domain.Product;
+import com.auction.system.domain.User;
+import com.auction.system.domain.UserInterestEmbedding;
+import com.auction.system.repository.AuctionRepository;
+import com.auction.system.repository.PersonalRecommendationRepository;
+import com.auction.system.repository.PersonalRecommendationRepository.UserEventRow;
+import com.auction.system.repository.ProductRepository;
+import com.auction.system.repository.UserInterestEmbeddingRepository;
+import com.auction.system.repository.UserRepository;
+import com.auction.system.service.PersonalConfigService.PersonalConfig;
+import com.auction.system.service.dto.InterestsDTO;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * "Dành cho bạn": gợi ý phiên ACTIVE theo lịch sử hành vi, hoặc theo sở thích chọn lần đầu, hoặc "Phiên hot".
+ *
+ * <pre>
+ * p     = normalize( Σ w_act × 0.5^(k / H) × vector(sản phẩm của phiên k) )   k = 0 là phiên gần nhất, tối đa N phiên
+ * score = dot(p, vector) + w_category × ưa_danh_mục + w_brand × ưa_thương_hiệu
+ * </pre>
+ *
+ * <ul>
+ *   <li>Gộp theo phiên: mỗi phiên lấy trọng số lớn nhất trong các hành động; UNWATCH hủy các WATCH trước đó.</li>
+ *   <li>ưa_danh_mục / ưa_thương_hiệu: tỉ lệ (w_act × 0.5^(k/H)) của danh mục / thương hiệu trong lịch sử.</li>
+ *   <li>Loại phiên người dùng đã bid, đăng ký / đặt cọc, đang theo dõi và phiên của chính họ. Thiếu thì bù bằng "Phiên hot".</li>
+ * </ul>
+ */
+@Service
+@Transactional(readOnly = true)
+public class PersonalRecommendationService {
+
+    public static final String SOURCE_HISTORY = "HISTORY";
+    public static final String SOURCE_INTERESTS = "INTERESTS";
+    public static final String SOURCE_POPULAR = "POPULAR";
+
+    /** Số sự kiện gần nhất đọc từ user_event trước khi gộp theo phiên. */
+    static final int EVENT_SCAN_LIMIT = 500;
+
+    /** Kết quả trả cho API. */
+    public record ForYouResult(String source, List<Map<String, Object>> items) {}
+
+    /** Vector sở thích + mức ưa danh mục / thương hiệu. */
+    record Profile(String source, float[] vector, Map<Long, Double> categoryPref, Map<String, Double> brandPref) {}
+
+    /** Một phiên trong lịch sử sau khi gộp. */
+    record HistoryItem(Long auctionId, double weight, Instant lastAt) {}
+
+    private final UserRepository userRepository;
+    private final PersonalRecommendationRepository personalRepository;
+    private final AuctionRepository auctionRepository;
+    private final ProductRepository productRepository;
+    private final UserInterestEmbeddingRepository interestEmbeddingRepository;
+    private final ProductVectorCache vectorCache;
+    private final PersonalConfigService configService;
+    private final PopularityService popularityService;
+    private final PublicAuctionService publicAuctionService;
+    private final ApplicationProperties.AiRecommend props;
+    private Clock clock = Clock.systemUTC();
+
+    public PersonalRecommendationService(
+        UserRepository userRepository,
+        PersonalRecommendationRepository personalRepository,
+        AuctionRepository auctionRepository,
+        ProductRepository productRepository,
+        UserInterestEmbeddingRepository interestEmbeddingRepository,
+        ProductVectorCache vectorCache,
+        PersonalConfigService configService,
+        PopularityService popularityService,
+        PublicAuctionService publicAuctionService,
+        ApplicationProperties applicationProperties
+    ) {
+        this.userRepository = userRepository;
+        this.personalRepository = personalRepository;
+        this.auctionRepository = auctionRepository;
+        this.productRepository = productRepository;
+        this.interestEmbeddingRepository = interestEmbeddingRepository;
+        this.vectorCache = vectorCache;
+        this.configService = configService;
+        this.popularityService = popularityService;
+        this.publicAuctionService = publicAuctionService;
+        this.props = applicationProperties.getAiRecommend();
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+    /**
+     * @param limit null = {@code personal.top_size}; giới hạn trong [1, 50]
+     */
+    public ForYouResult getForYou(String login, Integer limit) {
+        User user = userRepository.findOneByLogin(login).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản"));
+        PersonalConfig cfg = configService.getConfig();
+        int size = Math.clamp(limit == null ? cfg.topSize() : limit, 1, PersonalConfigService.MAX_TOP_SIZE);
+        Set<Long> excluded = personalRepository.findExcludedAuctionIds(user.getId());
+
+        Profile profile = props.isEnabled() ? buildProfile(user, cfg) : null;
+        if (profile == null) {
+            return new ForYouResult(SOURCE_POPULAR, popularFill(List.of(), excluded, size));
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>(rankCandidates(profile, cfg, excluded, size));
+        if (items.size() < size) {
+            items.addAll(popularFill(items, excluded, size - items.size()));
+        }
+        return new ForYouResult(profile.source(), items);
+    }
+
+    // ------------------------------------------------------------------ Hồ sơ sở thích
+
+    /** HISTORY nếu đủ lịch sử có vector, sau đó INTERESTS nếu có vector sở thích; null = không có gì (POPULAR). */
+    Profile buildProfile(User user, PersonalConfig cfg) {
+        List<HistoryItem> history = mergeHistory(personalRepository.findRecentEvents(user.getId(), EVENT_SCAN_LIMIT), cfg);
+        if (history.size() >= cfg.minActions()) {
+            Profile fromHistory = profileFromHistory(history, cfg);
+            if (fromHistory != null) {
+                return fromHistory;
+            }
+        }
+        return profileFromInterests(user);
+    }
+
+    /** Gộp sự kiện (cũ → mới) theo phiên, sắp theo hành động gần nhất, lấy N phiên đầu. */
+    static List<HistoryItem> mergeHistory(List<UserEventRow> events, PersonalConfig cfg) {
+        Map<Long, List<UserEventRow>> byAuction = new LinkedHashMap<>();
+        for (UserEventRow e : events) {
+            List<UserEventRow> list = byAuction.computeIfAbsent(e.auctionId(), id -> new ArrayList<>());
+            if (UserEventService.UNWATCH.equals(e.eventType())) {
+                list.removeIf(x -> UserEventService.WATCH.equals(x.eventType()));
+            } else if (cfg.eventWeight(e.eventType()) > 0) {
+                list.add(e);
+            }
+        }
+        List<HistoryItem> items = new ArrayList<>();
+        byAuction.forEach((auctionId, list) -> {
+            if (list.isEmpty()) {
+                return;
+            }
+            double weight = list
+                .stream()
+                .mapToDouble(x -> cfg.eventWeight(x.eventType()))
+                .max()
+                .orElse(0);
+            Instant lastAt = list.stream().map(UserEventRow::createdAt).max(Comparator.naturalOrder()).orElse(Instant.EPOCH);
+            items.add(new HistoryItem(auctionId, weight, lastAt));
+        });
+        items.sort(Comparator.comparing(HistoryItem::lastAt).reversed().thenComparing(HistoryItem::auctionId, Comparator.reverseOrder()));
+        return items.size() > cfg.maxHistory() ? List.copyOf(items.subList(0, cfg.maxHistory())) : items;
+    }
+
+    Profile profileFromHistory(List<HistoryItem> history, PersonalConfig cfg) {
+        Map<Long, Auction> auctions = auctionRepository
+            .findAllById(history.stream().map(HistoryItem::auctionId).toList())
+            .stream()
+            .collect(Collectors.toMap(Auction::getId, Function.identity()));
+        Map<Long, Product> products = productsOf(auctions.values());
+
+        float[] sum = null;
+        Map<Long, Double> categoryPref = new HashMap<>();
+        Map<String, Double> brandPref = new HashMap<>();
+        double total = 0;
+        for (int k = 0; k < history.size(); k++) {
+            HistoryItem item = history.get(k);
+            Auction auction = auctions.get(item.auctionId());
+            Product product = auction == null ? null : products.get(auction.getProductId());
+            if (product == null) {
+                continue;
+            }
+            double coef = item.weight() * Math.pow(0.5, k / cfg.halfLife());
+            total += coef;
+            if (product.getCategoryId() != null) {
+                categoryPref.merge(product.getCategoryId(), coef, Double::sum);
+            }
+            String brand = SimilarAuctionService.normalizeBrand(ProductInfoFormat.parse(product.getProductInformation()).brand());
+            if (brand != null) {
+                brandPref.merge(brand, coef, Double::sum);
+            }
+            float[] vec = vectorCache.vectorOf(product.getId());
+            if (vec == null) {
+                continue;
+            }
+            if (sum == null) {
+                sum = new float[vec.length];
+            }
+            if (vec.length != sum.length) {
+                continue;
+            }
+            for (int i = 0; i < vec.length; i++) {
+                sum[i] += (float) (coef * vec[i]);
+            }
+        }
+        float[] p = normalize(sum);
+        if (p == null || total <= 0) {
+            return null;
+        }
+        final double t = total;
+        categoryPref.replaceAll((key, v) -> v / t);
+        brandPref.replaceAll((key, v) -> v / t);
+        return new Profile(SOURCE_HISTORY, p, categoryPref, brandPref);
+    }
+
+    Profile profileFromInterests(User user) {
+        InterestsDTO interests = InterestsCodec.decode(user.getInterests());
+        if (!InterestsDTO.STATUS_DONE.equals(interests.getStatus())) {
+            return null;
+        }
+        UserInterestEmbedding embedding = interestEmbeddingRepository.findById(user.getId()).orElse(null);
+        if (embedding == null || embedding.getEmbedding() == null || embedding.getEmbedding().length == 0) {
+            return null;
+        }
+        String productModel = vectorCache.model();
+        if (productModel != null && !productModel.equals(embedding.getModel())) {
+            return null;
+        }
+        float[] p = normalize(embedding.getEmbedding().clone());
+        if (p == null) {
+            return null;
+        }
+        Map<Long, Double> categoryPref = new HashMap<>();
+        List<Long> ids = interests.getCategoryIds();
+        for (Long id : ids) {
+            categoryPref.put(id, 1.0 / ids.size());
+        }
+        return new Profile(SOURCE_INTERESTS, p, categoryPref, Map.of());
+    }
+
+    // ------------------------------------------------------------------ Chấm điểm
+
+    List<Map<String, Object>> rankCandidates(Profile profile, PersonalConfig cfg, Set<Long> excluded, int size) {
+        Instant now = clock.instant();
+        Specification<Auction> spec = (root, query, cb) ->
+            cb.and(cb.equal(root.get("status"), "ACTIVE"), cb.greaterThan(root.get("endAt"), now));
+        List<Auction> candidates = auctionRepository
+            .findAll(spec)
+            .stream()
+            .filter(a -> !excluded.contains(a.getId()))
+            .toList();
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Product> products = productsOf(candidates);
+        Map<Long, Double> scores = new HashMap<>();
+        List<Auction> scored = new ArrayList<>();
+        for (Auction a : candidates) {
+            Product p = products.get(a.getProductId());
+            float[] vec = p == null ? null : vectorCache.vectorOf(p.getId());
+            if (vec == null || vec.length != profile.vector().length) {
+                continue;
+            }
+            double score = ProductVectorCache.dot(profile.vector(), vec);
+            if (p.getCategoryId() != null) {
+                score += cfg.weightCategory() * profile.categoryPref().getOrDefault(p.getCategoryId(), 0d);
+            }
+            String brand = SimilarAuctionService.normalizeBrand(ProductInfoFormat.parse(p.getProductInformation()).brand());
+            if (brand != null) {
+                score += cfg.weightBrand() * profile.brandPref().getOrDefault(brand, 0d);
+            }
+            scores.put(a.getId(), score);
+            scored.add(a);
+        }
+        scored.sort(
+            Comparator.comparingDouble((Auction a) -> scores.get(a.getId()))
+                .reversed()
+                .thenComparing(Auction::getId, Comparator.naturalOrder())
+        );
+        List<Auction> top = scored.size() > size ? scored.subList(0, size) : scored;
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> raw : publicAuctionService.buildAuctionCards(top)) {
+            Map<String, Object> card = new LinkedHashMap<>(raw);
+            card.put("score", Math.round(scores.getOrDefault((Long) raw.get("auctionId"), 0d) * 10000d) / 10000d);
+            result.add(card);
+        }
+        return result;
+    }
+
+    /** Bù bằng "Phiên hot" (toàn sàn), bỏ phiên đã có và phiên bị loại. {@code score} = null. */
+    List<Map<String, Object>> popularFill(List<Map<String, Object>> already, Set<Long> excluded, int need) {
+        if (need <= 0) {
+            return List.of();
+        }
+        Set<Object> taken = new HashSet<>();
+        already.forEach(c -> taken.add(c.get("auctionId")));
+        int fetch = Math.min(PersonalConfigService.MAX_TOP_SIZE, need + excluded.size() + taken.size());
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> raw : popularityService.getHotAuctions(null, fetch)) {
+            Object id = raw.get("auctionId");
+            if (taken.contains(id) || (id instanceof Long l && excluded.contains(l))) {
+                continue;
+            }
+            Map<String, Object> card = new LinkedHashMap<>(raw);
+            card.put("score", null);
+            result.add(card);
+            taken.add(id);
+            if (result.size() >= need) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    private Map<Long, Product> productsOf(java.util.Collection<Auction> auctions) {
+        List<Long> ids = auctions.stream().map(Auction::getProductId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return productRepository.findAllById(ids).stream().collect(Collectors.toMap(Product::getId, Function.identity()));
+    }
+
+    static float[] normalize(float[] v) {
+        if (v == null) {
+            return null;
+        }
+        double norm = 0;
+        for (float x : v) {
+            norm += (double) x * x;
+        }
+        if (norm <= 0) {
+            return null;
+        }
+        double inv = 1 / Math.sqrt(norm);
+        float[] out = new float[v.length];
+        for (int i = 0; i < v.length; i++) {
+            out[i] = (float) (v[i] * inv);
+        }
+        return out;
+    }
+}

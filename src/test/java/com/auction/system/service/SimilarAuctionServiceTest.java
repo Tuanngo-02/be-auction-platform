@@ -80,7 +80,7 @@ class SimilarAuctionServiceTest {
         service = new SimilarAuctionService(
             auctionRepository,
             productRepository,
-            embeddingRepository,
+            new ProductVectorCache(embeddingRepository),
             contentConfigService,
             popularityRepository,
             popularityConfigService,

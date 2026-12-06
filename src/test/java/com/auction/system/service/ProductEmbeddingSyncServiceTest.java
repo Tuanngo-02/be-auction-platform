@@ -39,7 +39,10 @@ class ProductEmbeddingSyncServiceTest {
     private AiRecommendClient client;
 
     @Mock
-    private SimilarAuctionService similarAuctionService;
+    private ProductVectorCache vectorCache;
+
+    @Mock
+    private UserInterestEmbeddingService interestEmbeddingService;
 
     private final ApplicationProperties properties = new ApplicationProperties();
     private ProductEmbeddingSyncService service;
@@ -47,7 +50,14 @@ class ProductEmbeddingSyncServiceTest {
     @BeforeEach
     void setUp() {
         properties.getAiRecommend().setEnabled(true);
-        service = new ProductEmbeddingSyncService(productRepository, embeddingRepository, client, similarAuctionService, properties);
+        service = new ProductEmbeddingSyncService(
+            productRepository,
+            embeddingRepository,
+            client,
+            vectorCache,
+            interestEmbeddingService,
+            properties
+        );
     }
 
     @Test
@@ -91,7 +101,7 @@ class ProductEmbeddingSyncServiceTest {
         assertThat(saved.getValue().get(0).getUpdatedAt()).isNotNull();
         assertThat(result.candidates()).isEqualTo(3);
         assertThat(result.embedded()).isEqualTo(3);
-        verify(similarAuctionService).reload();
+        verify(vectorCache).reload();
     }
 
     @Test
@@ -124,7 +134,7 @@ class ProductEmbeddingSyncServiceTest {
         when(client.currentModel()).thenReturn(Optional.empty());
 
         assertThat(service.sync().skipped()).isTrue();
-        verifyNoInteractions(productRepository, embeddingRepository, similarAuctionService);
+        verifyNoInteractions(productRepository, embeddingRepository, vectorCache);
     }
 
     @Test
@@ -138,7 +148,7 @@ class ProductEmbeddingSyncServiceTest {
 
         assertThat(result.embedded()).isZero();
         verify(embeddingRepository, never()).saveAll(anyList());
-        verifyNoInteractions(similarAuctionService);
+        verifyNoInteractions(vectorCache);
     }
 
     @Test

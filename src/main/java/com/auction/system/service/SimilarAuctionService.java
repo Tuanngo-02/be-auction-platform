@@ -3,18 +3,15 @@ package com.auction.system.service;
 import com.auction.system.config.ApplicationProperties;
 import com.auction.system.domain.Auction;
 import com.auction.system.domain.Product;
-import com.auction.system.domain.ProductEmbedding;
 import com.auction.system.repository.AuctionRepository;
 import com.auction.system.repository.PopularityRepository;
 import com.auction.system.repository.PopularityRepository.HotAuctionScore;
-import com.auction.system.repository.ProductEmbeddingRepository;
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.service.ContentConfigService.ContentConfig;
 import com.auction.system.service.PopularityConfigService.PopularityConfig;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -25,8 +22,6 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,14 +47,12 @@ public class SimilarAuctionService {
     public static final String MODE_CONTENT = "CONTENT";
     public static final String MODE_FALLBACK = "FALLBACK";
 
-    private static final Logger LOG = LoggerFactory.getLogger(SimilarAuctionService.class);
-
     /** Một kết quả đã xếp hạng (trước khi dựng thẻ). */
     public record ScoredAuction(Auction auction, double score) {}
 
     private final AuctionRepository auctionRepository;
     private final ProductRepository productRepository;
-    private final ProductEmbeddingRepository embeddingRepository;
+    private final ProductVectorCache vectorCache;
     private final ContentConfigService contentConfigService;
     private final PopularityRepository popularityRepository;
     private final PopularityConfigService popularityConfigService;
@@ -67,13 +60,10 @@ public class SimilarAuctionService {
     private final ApplicationProperties.AiRecommend props;
     private Clock clock = Clock.systemUTC();
 
-    private volatile Map<Long, float[]> vectors = Map.of();
-    private volatile boolean loaded;
-
     public SimilarAuctionService(
         AuctionRepository auctionRepository,
         ProductRepository productRepository,
-        ProductEmbeddingRepository embeddingRepository,
+        ProductVectorCache vectorCache,
         ContentConfigService contentConfigService,
         PopularityRepository popularityRepository,
         PopularityConfigService popularityConfigService,
@@ -82,7 +72,7 @@ public class SimilarAuctionService {
     ) {
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
-        this.embeddingRepository = embeddingRepository;
+        this.vectorCache = vectorCache;
         this.contentConfigService = contentConfigService;
         this.popularityRepository = popularityRepository;
         this.popularityConfigService = popularityConfigService;
@@ -96,28 +86,13 @@ public class SimilarAuctionService {
 
     // ------------------------------------------------------------------ Bộ nhớ đệm vector
 
-    /** Nạp lại toàn bộ vector từ DB (gọi sau mỗi lần đồng bộ). Chỉ giữ vector của mô hình được cập nhật gần nhất. */
+    /** Nạp lại vector từ DB (giữ để tương thích; bộ đệm thật nằm ở {@link ProductVectorCache}). */
     public void reload() {
-        List<ProductEmbedding> rows = embeddingRepository.findAll();
-        String model = rows
-            .stream()
-            .filter(e -> e.getUpdatedAt() != null)
-            .max(Comparator.comparing(ProductEmbedding::getUpdatedAt))
-            .map(ProductEmbedding::getModel)
-            .orElse(null);
-        Map<Long, float[]> next = new HashMap<>();
-        for (ProductEmbedding e : rows) {
-            if (Objects.equals(model, e.getModel()) && e.getEmbedding() != null && e.getEmbedding().length > 0) {
-                next.put(e.getProductId(), e.getEmbedding());
-            }
-        }
-        this.vectors = Collections.unmodifiableMap(next);
-        this.loaded = true;
-        LOG.info("Loaded {} product vectors (model={})", next.size(), model);
+        vectorCache.reload();
     }
 
     public int cachedVectorCount() {
-        return vectors.size();
+        return vectorCache.size();
     }
 
     // ------------------------------------------------------------------ Phiên tương tự
@@ -161,10 +136,7 @@ public class SimilarAuctionService {
 
     /** Xếp hạng theo vector; trả rỗng nếu phiên nguồn chưa có vector. */
     List<ScoredAuction> rankByContent(Auction source, Product sourceProduct, ContentConfig cfg, int size) {
-        if (!loaded) {
-            reload();
-        }
-        Map<Long, float[]> cache = vectors;
+        Map<Long, float[]> cache = vectorCache.snapshot();
         float[] query = cache.get(sourceProduct.getId());
         if (query == null) {
             return List.of();
@@ -257,11 +229,7 @@ public class SimilarAuctionService {
     }
 
     static double dot(float[] a, float[] b) {
-        double sum = 0;
-        for (int i = 0; i < a.length; i++) {
-            sum += (double) a[i] * b[i];
-        }
-        return sum;
+        return ProductVectorCache.dot(a, b);
     }
 
     /** Chữ thường, bỏ mọi khoảng trắng; rỗng → null (không tính trùng thương hiệu). */
