@@ -21,6 +21,8 @@ public class ApplicationProperties {
 
     private final Popularity popularity = new Popularity();
 
+    private final AiRecommend aiRecommend = new AiRecommend();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -41,6 +43,10 @@ public class ApplicationProperties {
 
     public Popularity getPopularity() {
         return popularity;
+    }
+
+    public AiRecommend getAiRecommend() {
+        return aiRecommend;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -171,6 +177,47 @@ public class ApplicationProperties {
 
         public void setRefreshMs(long refreshMs) {
             this.refreshMs = refreshMs;
+        }
+    }
+
+    /** Kết nối ai-recommend-service (vector nội dung cho "Phiên tương tự"). */
+    public static class AiRecommend {
+
+        private boolean enabled = false;
+        private String serviceUrl = "http://localhost:8001";
+        private long timeoutMs = 10000L;
+        private long syncMs = 120000L;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getServiceUrl() {
+            return serviceUrl;
+        }
+
+        public void setServiceUrl(String serviceUrl) {
+            this.serviceUrl = serviceUrl;
+        }
+
+        public long getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
+        }
+
+        public long getSyncMs() {
+            return syncMs;
+        }
+
+        public void setSyncMs(long syncMs) {
+            this.syncMs = syncMs;
         }
     }
 

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Content-based "Phiên tương tự": trọng số cộng thêm khi cùng danh mục / cùng thương hiệu. -->
+    <changeSet id="20261206000020-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('content.weight.category', '0.1'),
+                ('content.weight.brand', '0.1'),
+                ('content.top_size', '10')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>
+                DELETE FROM system_configuration
+                WHERE config_key IN ('content.weight.category', 'content.weight.brand', 'content.top_size');
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Vector nội dung của sản phẩm do ai-recommend-service sinh ra. -->
+    <changeSet id="20261206000020-2" author="auction-system">
+        <createTable tableName="product_embedding">
+            <column name="product_id" type="bigint">
+                <constraints primaryKey="true" nullable="false" primaryKeyName="pk_product_embedding"/>
+            </column>
+            <!-- Mô hình đã dùng; đổi mô hình thì vector được tạo lại. -->
+            <column name="model" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <!-- SHA-256 (hex) của tên + thương hiệu + mô tả, do Spring tính để biết sản phẩm đã bị sửa. -->
+            <column name="source_hash" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="embedding" type="REAL[]">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp" defaultValueComputed="(now() AT TIME ZONE 'utc')">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="product_embedding"
+            baseColumnNames="product_id"
+            constraintName="fk_product_embedding_product"
+            referencedTableName="product"
+            referencedColumnNames="id"/>
+    </changeSet>
+</databaseChangeLog>
