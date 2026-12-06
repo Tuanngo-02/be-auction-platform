@@ -1,0 +1,14 @@
+# Caddy tự xin và gia hạn chứng chỉ HTTPS cho API_DOMAIN (cần trỏ DNS của domain về IP máy chủ trước).
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# Không mở các endpoint quản trị (metrics, env, loggers...) ra Internet, chỉ giữ health check.
+	@management {
+		path /management/*
+		not path /management/health /management/health/*
+	}
+	respond @management 404
+
+	# REST API, WebSocket (/ws) và webhook SePay đều đi thẳng vào backend.
+	reverse_proxy backend:8080
+}
