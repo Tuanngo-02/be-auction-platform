@@ -32,7 +32,8 @@ public class JwtSecretValidator implements InitializingBean {
     private final String base64Secret;
 
     public JwtSecretValidator(@Value("${jhipster.security.authentication.jwt.base64-secret:}") String base64Secret) {
-        this.base64Secret = base64Secret == null ? "" : base64Secret.trim();
+        // Bỏ mọi khoảng trắng/xuống dòng, giống SecurityJwtConfiguration khi giải mã khóa
+        this.base64Secret = base64Secret == null ? "" : base64Secret.replaceAll("\\s", "");
     }
 
     @Override
@@ -42,7 +43,8 @@ public class JwtSecretValidator implements InitializingBean {
                 "Thiếu khóa ký JWT: đặt biến môi trường JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET (openssl rand -base64 64)"
             );
         }
-        if (base64Secret.equals(loadSampleSecret())) {
+        String sample = loadSampleSecret();
+        if (sample != null && base64Secret.equals(sample.replaceAll("\\s", ""))) {
             throw new IllegalStateException(
                 "Đang dùng khóa JWT mẫu công khai của JHipster (profile secret-samples) ở môi trường prod; hãy cấp khóa riêng"
             );
