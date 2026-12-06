@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RBucket;
+import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
 
@@ -52,6 +54,9 @@ class AlsoInterestedServiceTest {
     @Mock
     private RBucket<Object> bucket;
 
+    @Mock
+    private RLock lock;
+
     private AlsoInterestedService service;
 
     @BeforeEach
@@ -63,6 +68,15 @@ class AlsoInterestedServiceTest {
             .when(redissonClient.getBucket(anyString(), eq(StringCodec.INSTANCE)))
             .thenReturn(bucket);
         lenient().when(auctionRepository.existsById(A)).thenReturn(true);
+        lenient().when(redissonClient.getLock(anyString())).thenReturn(lock);
+        try {
+            lenient()
+                .when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class)))
+                .thenReturn(true);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        lenient().when(lock.isHeldByCurrentThread()).thenReturn(true);
         lenient()
             .when(publicAuctionService.buildAuctionCards(anyList()))
             .thenAnswer(inv -> {
@@ -209,6 +223,30 @@ class AlsoInterestedServiceTest {
         );
 
         assertThat(service.getAlsoInterested(A, null).get("available")).isEqualTo(false);
+    }
+
+    @Test
+    void emptyResultIsCachedWithShortTtl() {
+        when(bucket.get()).thenReturn(null);
+        when(coOccurrenceRepository.findCoOccurrences(eq(A), any(), anyLong(), anyInt(), anyInt())).thenReturn(List.of());
+        when(coOccurrenceRepository.countInterestedUsers(eq(A), any())).thenReturn(1L);
+
+        service.getAlsoInterested(A, null);
+
+        verify(bucket).set(anyString(), eq(AlsoInterestedService.EMPTY_CACHE_TTL));
+        verify(lock).unlock();
+    }
+
+    @Test
+    void lockNotAcquiredDoesNotQueryAndReturnsUnavailable() throws InterruptedException {
+        when(bucket.get()).thenReturn(null);
+        when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(false);
+
+        Map<String, Object> result = service.getAlsoInterested(A, null);
+
+        assertThat(result.get("available")).isEqualTo(false);
+        verifyNoInteractions(coOccurrenceRepository);
+        verify(bucket, never()).set(any(), any(Duration.class));
     }
 
     @Test

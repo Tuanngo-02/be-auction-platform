@@ -79,8 +79,17 @@ public class AuctionLifecycleService {
     @Scheduled(fixedDelayString = "${application.auction.lifecycle-interval-ms:5000}", initialDelay = 5000)
     public void processAuctionLifecycle() {
         Instant now = Instant.now();
-        activateScheduledAuctions(now);
-        closeExpiredAuctions(now);
+        // Hai bước chạy độc lập: lỗi khi kích hoạt không được làm bỏ lỡ việc chốt phiên và ngược lại.
+        try {
+            activateScheduledAuctions(now);
+        } catch (RuntimeException ex) {
+            LOG.error("Activating scheduled auctions failed", ex);
+        }
+        try {
+            closeExpiredAuctions(now);
+        } catch (RuntimeException ex) {
+            LOG.error("Closing expired auctions failed", ex);
+        }
     }
 
     public int activateScheduledAuctions(Instant now) {
@@ -90,18 +99,14 @@ public class AuctionLifecycleService {
         }
         int activated = 0;
         for (Auction auction : toActivate) {
-            Boolean updated = transactionTemplate.execute(status -> {
-                Auction fresh = auctionRepository.findById(auction.getId()).orElse(null);
-                if (fresh == null || !STATUS_SCHEDULED.equalsIgnoreCase(fresh.getStatus())) {
-                    return Boolean.FALSE;
-                }
-                if (fresh.getStartAt() != null && fresh.getStartAt().isAfter(now)) {
-                    return Boolean.FALSE;
-                }
-                fresh.setStatus(STATUS_ACTIVE);
-                auctionRepository.save(fresh);
-                return Boolean.TRUE;
-            });
+            Boolean updated;
+            try {
+                updated = transactionTemplate.execute(status -> activateInTx(auction.getId(), now));
+            } catch (RuntimeException ex) {
+                // Một phiên lỗi không được chặn các phiên còn lại trong lượt quét.
+                LOG.error("Could not activate auction {}", auction.getId(), ex);
+                continue;
+            }
             if (Boolean.TRUE.equals(updated)) {
                 activated++;
             }
@@ -112,6 +117,20 @@ public class AuctionLifecycleService {
         return activated;
     }
 
+    private Boolean activateInTx(Long auctionId, Instant now) {
+        // FOR UPDATE: tránh ghi đè trạng thái do admin hủy/tạm dừng song song (lost update).
+        Auction fresh = auctionRepository.findByIdForUpdate(auctionId).orElse(null);
+        if (fresh == null || !STATUS_SCHEDULED.equalsIgnoreCase(fresh.getStatus())) {
+            return Boolean.FALSE;
+        }
+        if (fresh.getStartAt() != null && fresh.getStartAt().isAfter(now)) {
+            return Boolean.FALSE;
+        }
+        fresh.setStatus(STATUS_ACTIVE);
+        auctionRepository.save(fresh);
+        return Boolean.TRUE;
+    }
+
     public int closeExpiredAuctions(Instant now) {
         List<Auction> expired = auctionRepository.findByStatusAndEndAtLessThanEqual(STATUS_ACTIVE, now);
         if (expired.isEmpty()) {
@@ -119,8 +138,13 @@ public class AuctionLifecycleService {
         }
         int closed = 0;
         for (Auction auction : expired) {
-            if (closeAuctionWithLock(auction.getId(), now)) {
-                closed++;
+            try {
+                if (closeAuctionWithLock(auction.getId(), now)) {
+                    closed++;
+                }
+            } catch (RuntimeException ex) {
+                // Một phiên lỗi không được chặn các phiên còn lại trong lượt quét.
+                LOG.error("Could not close auction {}", auction.getId(), ex);
             }
         }
         if (closed > 0) {
@@ -142,9 +166,14 @@ public class AuctionLifecycleService {
             if (outcome == null) {
                 return false;
             }
-            messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) outcome.endedPayload());
-            for (UserWsNotification notif : outcome.userNotifications()) {
-                messagingTemplate.convertAndSendToUser(notif.login(), "/queue/notifications", notif.payload());
+            // Giao dịch chốt phiên đã COMMIT; thông báo chạy sau, best-effort, không thể làm rollback việc chốt phiên.
+            try {
+                messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) outcome.endedPayload());
+            } catch (RuntimeException ex) {
+                LOG.warn("Could not broadcast AUCTION_ENDED for auction {}: {}", auctionId, ex.getMessage());
+            }
+            for (PendingNotification pending : outcome.pendingNotifications()) {
+                sendUserNotification(pending);
             }
             return true;
         } catch (InterruptedException ex) {
@@ -159,7 +188,8 @@ public class AuctionLifecycleService {
     }
 
     private CloseOutcome closeAuctionInTx(Long auctionId, Instant now) {
-        Auction auction = auctionRepository.findById(auctionId).orElse(null);
+        // FOR UPDATE: tuần tự hóa với admin tạm dừng/hủy và lượt đặt giá (cùng khóa dòng auction).
+        Auction auction = auctionRepository.findByIdForUpdate(auctionId).orElse(null);
         if (auction == null || !STATUS_ACTIVE.equalsIgnoreCase(auction.getStatus())) {
             return null;
         }
@@ -199,7 +229,7 @@ public class AuctionLifecycleService {
             auctionOrderRepository.save(order);
         }
 
-        List<UserWsNotification> userNotifications = new ArrayList<>();
+        List<PendingNotification> pendingNotifications = new ArrayList<>();
         if (winnerId != null) {
             String winMsg =
                 "Chúc mừng! Bạn đã thắng phiên đấu giá #AUC-" +
@@ -207,17 +237,18 @@ public class AuctionLifecycleService {
                 " với mức giá " +
                 winningPrice +
                 " VNĐ. Vui lòng hoàn tất thanh toán đơn hàng.";
-            createAndQueueUserNotification(winnerId, "AUCTION_WON", winMsg, userNotifications);
+            pendingNotifications.add(new PendingNotification(winnerId, "AUCTION_WON", winMsg));
         }
 
         productRepository
             .findById(auction.getProductId())
             .map(Product::getSellerId)
             .ifPresent(sellerId -> {
-                String sellerMsg = winnerId != null
-                    ? "Phiên đấu giá #AUC-" + auctionId + " đã kết thúc với giá trúng " + winningPrice + " VNĐ."
-                    : "Phiên đấu giá #AUC-" + auctionId + " đã kết thúc nhưng không có lượt trả giá đạt điều kiện.";
-                createAndQueueUserNotification(sellerId, "AUCTION_ENDED", sellerMsg, userNotifications);
+                String sellerMsg =
+                    winnerId != null
+                        ? "Phiên đấu giá #AUC-" + auctionId + " đã kết thúc với giá trúng " + winningPrice + " VNĐ."
+                        : "Phiên đấu giá #AUC-" + auctionId + " đã kết thúc nhưng không có lượt trả giá đạt điều kiện.";
+                pendingNotifications.add(new PendingNotification(sellerId, "AUCTION_ENDED", sellerMsg));
             });
 
         Map<String, Object> endedPayload = new LinkedHashMap<>();
@@ -228,52 +259,57 @@ public class AuctionLifecycleService {
         endedPayload.put("winningPrice", winningPrice);
         endedPayload.put("winnerId", winnerId);
 
-        return new CloseOutcome(endedPayload, userNotifications);
+        return new CloseOutcome(endedPayload, pendingNotifications);
     }
 
     private void refundUnmetReserveTopBid(Bid topBid, Instant now) {
-        walletRepository
-            .findByUserIdForUpdate(topBid.getBidderId())
-            .ifPresent(wallet -> {
-                wallet.setCoinBalance(wallet.getCoinBalance().add(topBid.getBidAmount()));
-                walletRepository.save(wallet);
+        walletRepository.findByUserIdForUpdate(topBid.getBidderId()).ifPresent(wallet -> {
+            wallet.setCoinBalance(wallet.getCoinBalance().add(topBid.getBidAmount()));
+            walletRepository.save(wallet);
 
-                WalletTransaction refundTx = new WalletTransaction();
-                refundTx.setWalletId(wallet.getId());
-                refundTx.setTransactionType("BID_REFUND");
-                refundTx.setAmount(topBid.getBidAmount());
-                refundTx.setStatus("SUCCESS");
-                refundTx.setCreatedAt(now);
-                walletTransactionRepository.save(refundTx);
-            });
+            WalletTransaction refundTx = new WalletTransaction();
+            refundTx.setWalletId(wallet.getId());
+            refundTx.setTransactionType("BID_REFUND");
+            refundTx.setAmount(topBid.getBidAmount());
+            refundTx.setStatus("SUCCESS");
+            refundTx.setCreatedAt(now);
+            walletTransactionRepository.save(refundTx);
+        });
     }
 
-    private void createAndQueueUserNotification(
-        Long recipientId,
-        String type,
-        String content,
-        List<UserWsNotification> sink
-    ) {
+    /**
+     * Lưu thông báo (giao dịch riêng) rồi đẩy qua WebSocket. Gọi SAU khi giao dịch chốt phiên đã commit nên lỗi ở đây
+     * chỉ được ghi log, không ảnh hưởng kết quả phiên.
+     */
+    private void sendUserNotification(PendingNotification pending) {
         try {
-            Notification saved = notificationService.notify(recipientId, type, content);
-            long unreadCount = notificationRepository.countByRecipientIdAndIsReadFalse(recipientId);
-            userRepository
-                .findById(recipientId)
-                .ifPresent(user -> {
-                    Map<String, Object> payload = new LinkedHashMap<>();
-                    payload.put("event", "NOTIFICATION");
-                    payload.put("notificationId", saved.getId());
-                    payload.put("notificationType", saved.getNotificationType());
-                    payload.put("content", saved.getContent());
-                    payload.put("unreadCount", unreadCount);
-                    sink.add(new UserWsNotification(user.getLogin(), payload));
-                });
+            UserWsNotification ws = transactionTemplate.execute(status -> {
+                Notification saved = notificationService.notify(pending.recipientId(), pending.type(), pending.content());
+                long unreadCount = notificationRepository.countByRecipientIdAndIsReadFalse(pending.recipientId());
+                return userRepository
+                    .findById(pending.recipientId())
+                    .map(user -> {
+                        Map<String, Object> payload = new LinkedHashMap<>();
+                        payload.put("event", "NOTIFICATION");
+                        payload.put("notificationId", saved.getId());
+                        payload.put("notificationType", saved.getNotificationType());
+                        payload.put("content", saved.getContent());
+                        payload.put("unreadCount", unreadCount);
+                        return new UserWsNotification(user.getLogin(), payload);
+                    })
+                    .orElse(null);
+            });
+            if (ws != null) {
+                messagingTemplate.convertAndSendToUser(ws.login(), "/queue/notifications", ws.payload());
+            }
         } catch (RuntimeException ex) {
-            LOG.warn("Could not notify user {} with type {}: {}", recipientId, type, ex.getMessage());
+            LOG.warn("Could not notify user {} with type {}: {}", pending.recipientId(), pending.type(), ex.getMessage());
         }
     }
 
+    private record PendingNotification(Long recipientId, String type, String content) {}
+
     private record UserWsNotification(String login, Map<String, Object> payload) {}
 
-    private record CloseOutcome(Map<String, Object> endedPayload, List<UserWsNotification> userNotifications) {}
+    private record CloseOutcome(Map<String, Object> endedPayload, List<PendingNotification> pendingNotifications) {}
 }

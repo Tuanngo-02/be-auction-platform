@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReportService {
 
     private static final String ENTITY_NAME = "report";
+    /** Unique constraint tạo bởi changelog 20261207000004_product_support_integrity.xml. */
+    static final String UX_REPORT_REPORTER_AUCTION = "ux_report_reporter_auction";
 
     private final ReportRepository reportRepository;
     private final AuctionRepository auctionRepository;
@@ -69,7 +72,16 @@ public class ReportService {
         report.setAuctionId(auctionId);
         report.setReportContent(combinedContent);
         report.setCreatedAt(Instant.now());
-        Report saved = reportRepository.save(report);
+        Report saved;
+        try {
+            // id IDENTITY → INSERT chạy ngay khi save; unique (reporter_id, auction_id) chặn race gửi trùng
+            saved = reportRepository.save(report);
+        } catch (DataIntegrityViolationException ex) {
+            if (ConstraintViolationUtils.isViolationOf(ex, UX_REPORT_REPORTER_AUCTION)) {
+                throw new BadRequestServiceException("Bạn đã gửi báo cáo cho phiên đấu giá này rồi", ENTITY_NAME, "alreadyreported");
+            }
+            throw ex;
+        }
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("reportId", saved.getId());

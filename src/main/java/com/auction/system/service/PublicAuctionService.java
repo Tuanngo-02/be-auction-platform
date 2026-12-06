@@ -11,6 +11,7 @@ import com.auction.system.repository.CategoryRepository;
 import com.auction.system.repository.ProductImageRepository;
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.repository.UserRepository;
+import com.auction.system.security.SecurityUtils;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
@@ -124,10 +125,7 @@ public class PublicAuctionService {
         List<Long> categoryIds = productsById.values().stream().map(Product::getCategoryId).filter(Objects::nonNull).distinct().toList();
         Map<Long, String> categoryNamesById = categoryIds.isEmpty()
             ? Map.of()
-            : categoryRepository
-                  .findAllById(categoryIds)
-                  .stream()
-                  .collect(Collectors.toMap(Category::getId, Category::getCategoryName));
+            : categoryRepository.findAllById(categoryIds).stream().collect(Collectors.toMap(Category::getId, Category::getCategoryName));
 
         Map<Long, String> firstImageByProductId = new HashMap<>();
         for (ProductImage img : productImageRepository.findByProductIdInOrderByIdAsc(productIds)) {
@@ -148,7 +146,7 @@ public class PublicAuctionService {
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("auctionId", a.getId());
-            item.put("productTitle", parts != null ? parts.name() : (p != null ? p.getProductInformation() : null));
+            item.put("productTitle", parts != null ? parts.name() : p != null ? p.getProductInformation() : null);
             item.put("startingPrice", a.getStartingPrice());
             item.put("currentPrice", currentPrice);
             item.put("bidIncrement", a.getBidIncrement());
@@ -226,14 +224,23 @@ public class PublicAuctionService {
         if (!PUBLIC_STATUSES.contains(a.getStatus())) {
             throw new ResourceNotFoundException("Không tìm thấy phiên đấu giá");
         }
+        // Endpoint công khai: không lộ id thật của người đặt giá. Chỉ trả bidderId cho lượt của chính người gọi
+        // (FE dùng để đánh dấu "Chính bạn"/đang dẫn đầu); người khác chỉ thấy bí danh.
+        Long currentUserId = SecurityUtils.getCurrentUserLogin()
+            .flatMap(userRepository::findOneByLogin)
+            .map(com.auction.system.domain.User::getId)
+            .orElse(null);
         return bidRepository
             .findByAuctionIdOrderByPlacedAtDescIdDesc(auctionId, PageRequest.of(0, 50))
             .getContent()
             .stream()
             .map(b -> {
+                boolean isMe = currentUserId != null && currentUserId.equals(b.getBidderId());
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("bidId", b.getId());
-                row.put("bidderId", b.getBidderId());
+                row.put("bidderId", isMe ? b.getBidderId() : null);
+                row.put("bidderAlias", SellerAuctionService.formatBidderAlias(b.getBidderId()));
+                row.put("isMe", isMe);
                 row.put("bidAmount", b.getBidAmount());
                 row.put("placedAt", b.getPlacedAt());
                 row.put("status", b.getValidityStatus());

@@ -125,4 +125,30 @@ class ReportServiceTest {
             .isInstanceOf(BadRequestServiceException.class)
             .hasMessageContaining("đã gửi báo cáo");
     }
+
+    @Test
+    void reportAuction_shouldTranslateUniqueViolationRaceToAlreadyReported() {
+        Auction auction = new Auction();
+        auction.setId(1L);
+        auction.setProductId(10L);
+        Product product = new Product();
+        product.setId(10L);
+        product.setSellerId(3L);
+
+        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(reportRepository.existsByReporterIdAndAuctionId(4L, 1L)).thenReturn(false);
+        when(reportRepository.save(any(Report.class))).thenThrow(
+            new org.springframework.dao.DataIntegrityViolationException(
+                "duplicate key value violates unique constraint \"ux_report_reporter_auction\""
+            )
+        );
+
+        ReportAuctionRequestDTO req = new ReportAuctionRequestDTO();
+        req.setReportContent("Có dấu hiệu đôn giá bất thường");
+
+        assertThatThrownBy(() -> reportService.reportAuction(1L, req))
+            .isInstanceOf(BadRequestServiceException.class)
+            .hasMessageContaining("đã gửi báo cáo");
+    }
 }

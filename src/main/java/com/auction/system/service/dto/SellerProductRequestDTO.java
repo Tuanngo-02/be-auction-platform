@@ -46,6 +46,8 @@ public class SellerProductRequestDTO implements Serializable {
     @NotBlank(message = "Tình trạng sản phẩm không được để trống")
     private String condition;
 
+    /** Tối đa 10 ảnh mỗi lần gửi (khớp MAX_IMAGES của FE); tổng số ảnh của sản phẩm được kiểm tra thêm ở service. */
+    @Size(max = 10, message = "Mỗi sản phẩm chỉ được tối đa 10 ảnh")
     private List<String> imageUrls;
 
     /** true = "Lưu nháp sản phẩm" (approval_status = DRAFT, chưa gửi kiểm duyệt). */

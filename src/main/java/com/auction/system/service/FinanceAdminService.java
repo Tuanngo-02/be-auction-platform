@@ -112,8 +112,15 @@ public class FinanceAdminService {
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalRevenue = totalPaidVolume.multiply(feeRate).setScale(0, RoundingMode.HALF_UP);
 
-        long pendingWithdrawals = withdrawals.stream().filter(w -> "PENDING".equalsIgnoreCase(w.getStatus())).count();
-        long pendingRefunds = refundRepository.findAll().stream().filter(r -> "PENDING".equalsIgnoreCase(r.getStatus())).count();
+        long pendingWithdrawals = withdrawals
+            .stream()
+            .filter(w -> "PENDING".equalsIgnoreCase(w.getStatus()))
+            .count();
+        long pendingRefunds = refundRepository
+            .findAll()
+            .stream()
+            .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
+            .count();
         long openAbnormalAlerts = abnormalAlertRepository
             .findAll()
             .stream()
@@ -134,8 +141,9 @@ public class FinanceAdminService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getTopupTransactions(Long userId, String status, String q, int page, int size) {
-        List<WalletTransaction> all = transactionRepository
-            .findAll(Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+        List<WalletTransaction> all = transactionRepository.findAll(
+            Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))
+        );
         Map<Long, Wallet> walletById = walletMap();
         Map<Long, User> userById = userMap();
         String kw = normalizeQuery(q);
@@ -154,7 +162,17 @@ public class FinanceAdminService {
             }
             User u = w != null ? userById.get(w.getUserId()) : null;
             Map<String, Object> item = toTransactionItem(t, w, u);
-            if (!matchesQuery(kw, "#TX-" + t.getId(), t.getReferenceCode(), t.getGateway(), t.getDescription(), item.get("userName"), w != null ? w.getUserId() : null)) {
+            if (
+                !matchesQuery(
+                    kw,
+                    "#TX-" + t.getId(),
+                    t.getReferenceCode(),
+                    t.getGateway(),
+                    t.getDescription(),
+                    item.get("userName"),
+                    w != null ? w.getUserId() : null
+                )
+            ) {
                 continue;
             }
             filtered.add(item);
@@ -179,7 +197,17 @@ public class FinanceAdminService {
             Wallet wallet = walletById.get(w.getWalletId());
             User user = wallet != null ? userById.get(wallet.getUserId()) : null;
             Map<String, Object> item = toWithdrawalItem(w, wallet, user);
-            if (!matchesQuery(kw, "#WD-" + w.getId(), item.get("userName"), w.getBankName(), w.getBankAccountNumber(), w.getBankAccountHolder(), wallet != null ? wallet.getUserId() : null)) {
+            if (
+                !matchesQuery(
+                    kw,
+                    "#WD-" + w.getId(),
+                    item.get("userName"),
+                    w.getBankName(),
+                    w.getBankAccountNumber(),
+                    w.getBankAccountHolder(),
+                    wallet != null ? wallet.getUserId() : null
+                )
+            ) {
                 continue;
             }
             items.add(item);
@@ -209,8 +237,9 @@ public class FinanceAdminService {
     }
 
     public Map<String, Object> processWithdrawalRequest(Long withdrawalId, String action, String rejectReason) {
+        // Khóa dòng yêu cầu rút rồi mới kiểm tra PENDING: duyệt/từ chối/hủy đồng thời không thể cùng xử lý một yêu cầu.
         WithdrawalRequest w = withdrawalRepository
-            .findById(withdrawalId)
+            .findByIdForUpdate(withdrawalId)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy yêu cầu rút tiền"));
         if (!"PENDING".equalsIgnoreCase(w.getStatus())) {
             throw new BadRequestServiceException("Yêu cầu rút tiền đã được xử lý trước đó", ENTITY_NAME, "alreadyprocessed");
@@ -275,7 +304,10 @@ public class FinanceAdminService {
     public Map<String, Object> getDeposits(Long auctionId, Long userId, String status, String q, int page, int size) {
         List<Deposit> all = depositRepository.findAll(Sort.by(Sort.Direction.DESC, "id"));
         Map<Long, User> userById = userMap();
-        Map<Long, Auction> auctionById = auctionRepository.findAll().stream().collect(Collectors.toMap(Auction::getId, Function.identity()));
+        Map<Long, Auction> auctionById = auctionRepository
+            .findAll()
+            .stream()
+            .collect(Collectors.toMap(Auction::getId, Function.identity()));
         String kw = normalizeQuery(q);
 
         List<Map<String, Object>> items = new ArrayList<>();
@@ -302,9 +334,7 @@ public class FinanceAdminService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getDepositDetail(Long depositId) {
-        Deposit d = depositRepository
-            .findById(depositId)
-            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoản tiền cọc"));
+        Deposit d = depositRepository.findById(depositId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoản tiền cọc"));
         User u = userRepository.findById(d.getBidderId()).orElse(null);
         Auction a = auctionRepository.findById(d.getAuctionId()).orElse(null);
         Map<String, Object> data = toDepositItem(d, u, a);
@@ -314,9 +344,7 @@ public class FinanceAdminService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getAuctionPayments(Long auctionId, String status, String q, int page, int size) {
-        List<Payment> all = paymentRepository.findAll(
-            Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))
-        );
+        List<Payment> all = paymentRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
         Map<Long, AuctionOrder> orderById = orderRepository
             .findAll()
             .stream()
@@ -353,7 +381,9 @@ public class FinanceAdminService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getPaymentDetailAdmin(Long paymentId) {
-        Payment p = paymentRepository.findById(paymentId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giao dịch thanh toán"));
+        Payment p = paymentRepository
+            .findById(paymentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giao dịch thanh toán"));
         AuctionOrder order = orderRepository.findById(p.getOrderId()).orElse(null);
 
         BigDecimal winningPrice = BigDecimal.ZERO;
@@ -409,10 +439,22 @@ public class FinanceAdminService {
         BigDecimal serviceFeeAmount = paidVolume.multiply(feeRate).setScale(0, RoundingMode.HALF_UP);
         List<Map<String, Object>> breakdown = new ArrayList<>();
         if (StringUtils.isBlank(feeType) || "SERVICE_FEE".equalsIgnoreCase(feeType)) {
-            breakdown.add(Map.of("type", "SERVICE_FEE", "label", "Phí dịch vụ đấu giá (" + policy.getServiceFeePercent() + "%)", "amount", serviceFeeAmount));
+            breakdown.add(
+                Map.of(
+                    "type",
+                    "SERVICE_FEE",
+                    "label",
+                    "Phí dịch vụ đấu giá (" + policy.getServiceFeePercent() + "%)",
+                    "amount",
+                    serviceFeeAmount
+                )
+            );
         }
 
-        BigDecimal totalRevenue = breakdown.stream().map(b -> (BigDecimal) b.get("amount")).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalRevenue = breakdown
+            .stream()
+            .map(b -> (BigDecimal) b.get("amount"))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("totalRevenue", totalRevenue);
         data.put("totalPaidVolume", paidVolume);
@@ -434,10 +476,18 @@ public class FinanceAdminService {
     }
 
     public Map<String, Object> updateFeePolicy(BigDecimal serviceFeePercent, BigDecimal depositPercent) {
-        if (serviceFeePercent == null || serviceFeePercent.compareTo(BigDecimal.ZERO) < 0 || serviceFeePercent.compareTo(new BigDecimal("50")) > 0) {
+        if (
+            serviceFeePercent == null ||
+            serviceFeePercent.compareTo(BigDecimal.ZERO) < 0 ||
+            serviceFeePercent.compareTo(new BigDecimal("50")) > 0
+        ) {
             throw new BadRequestServiceException("Phí dịch vụ phải từ 0% đến 50%", ENTITY_NAME, "invalidservicefee");
         }
-        if (depositPercent == null || depositPercent.compareTo(new BigDecimal("1")) < 0 || depositPercent.compareTo(new BigDecimal("100")) > 0) {
+        if (
+            depositPercent == null ||
+            depositPercent.compareTo(new BigDecimal("1")) < 0 ||
+            depositPercent.compareTo(new BigDecimal("100")) > 0
+        ) {
             throw new BadRequestServiceException("Tỷ lệ đặt cọc phải từ 1% đến 100%", ENTITY_NAME, "invaliddepositpercent");
         }
         User admin = getCurrentUser();
@@ -482,7 +532,18 @@ public class FinanceAdminService {
             }
             User u = w != null ? userById.get(w.getUserId()) : null;
             Map<String, Object> item = toTransactionItem(t, w, u);
-            if (!matchesQuery(kw, "#TX-" + t.getId(), t.getTransactionType(), t.getGateway(), t.getReferenceCode(), t.getDescription(), item.get("userName"), w != null ? w.getUserId() : null)) {
+            if (
+                !matchesQuery(
+                    kw,
+                    "#TX-" + t.getId(),
+                    t.getTransactionType(),
+                    t.getGateway(),
+                    t.getReferenceCode(),
+                    t.getDescription(),
+                    item.get("userName"),
+                    w != null ? w.getUserId() : null
+                )
+            ) {
                 continue;
             }
             items.add(item);
@@ -507,7 +568,16 @@ public class FinanceAdminService {
                 continue;
             }
             WalletTransaction tx = a.getTransactionId() != null ? txById.get(a.getTransactionId()) : null;
-            if (!matchesQuery(kw, "#ALT-" + a.getId(), a.getTransactionId() != null ? "#TX-" + a.getTransactionId() : null, a.getReason(), a.getResolution(), a.getNote())) {
+            if (
+                !matchesQuery(
+                    kw,
+                    "#ALT-" + a.getId(),
+                    a.getTransactionId() != null ? "#TX-" + a.getTransactionId() : null,
+                    a.getReason(),
+                    a.getResolution(),
+                    a.getNote()
+                )
+            ) {
                 continue;
             }
             Map<String, Object> row = new LinkedHashMap<>();
@@ -555,11 +625,21 @@ public class FinanceAdminService {
         Map<String, Object> overview = getFinanceOverview(fromDate, toDate);
         String csv =
             "Chi tieu,Gia tri (VND)\n" +
-            "Tong nap tien," + overview.get("totalDeposit") + "\n" +
-            "Tong rut tien," + overview.get("totalWithdraw") + "\n" +
-            "Tong tien coc dang khoa," + overview.get("totalEscrow") + "\n" +
-            "Tong gia tri thanh toan," + overview.get("totalPaidVolume") + "\n" +
-            "Doanh thu phi dich vu," + overview.get("totalRevenue") + "\n";
+            "Tong nap tien," +
+            overview.get("totalDeposit") +
+            "\n" +
+            "Tong rut tien," +
+            overview.get("totalWithdraw") +
+            "\n" +
+            "Tong tien coc dang khoa," +
+            overview.get("totalEscrow") +
+            "\n" +
+            "Tong gia tri thanh toan," +
+            overview.get("totalPaidVolume") +
+            "\n" +
+            "Doanh thu phi dich vu," +
+            overview.get("totalRevenue") +
+            "\n";
 
         String base64 = Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8));
         Map<String, Object> data = new LinkedHashMap<>();
@@ -575,7 +655,10 @@ public class FinanceAdminService {
     @Transactional(readOnly = true)
     public Map<String, Object> getRefundRequestsAdmin(String status, String q, int page, int size) {
         List<Refund> all = refundRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
-        Map<Long, Payment> paymentById = paymentRepository.findAll().stream().collect(Collectors.toMap(Payment::getId, Function.identity()));
+        Map<Long, Payment> paymentById = paymentRepository
+            .findAll()
+            .stream()
+            .collect(Collectors.toMap(Payment::getId, Function.identity()));
         String kw = normalizeQuery(q);
 
         List<Map<String, Object>> items = new ArrayList<>();
@@ -603,8 +686,9 @@ public class FinanceAdminService {
     }
 
     public Map<String, Object> processRefundRequestAdmin(Long refundId, String action, String reason) {
+        // Khóa dòng yêu cầu hoàn tiền rồi mới kiểm tra PENDING để tránh duyệt trùng.
         Refund refund = refundRepository
-            .findById(refundId)
+            .findByIdForUpdate(refundId)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy yêu cầu hoàn tiền"));
         if (!"PENDING".equalsIgnoreCase(refund.getStatus())) {
             throw new BadRequestServiceException("Yêu cầu hoàn tiền đã được xử lý trước đó", ENTITY_NAME, "alreadyprocessed");
@@ -619,33 +703,63 @@ public class FinanceAdminService {
         refund.setProcessedAt(now);
 
         if ("APPROVE".equals(normalizedAction)) {
-            refund.setStatus("APPROVED");
             final BigDecimal refundAmount = refund.getAmount();
-            Payment payment = paymentRepository.findById(refund.getPaymentId()).orElse(null);
-            if (payment != null) {
-                AuctionOrder order = orderRepository.findById(payment.getOrderId()).orElse(null);
-                if (order != null) {
-                    order.setOrderStatus("REFUND");
-                    orderRepository.save(order);
-                    auctionResultRepository
-                        .findById(order.getAuctionId())
-                        .flatMap(ar -> ar.getWinningBidId() != null ? bidRepository.findById(ar.getWinningBidId()) : Optional.empty())
-                        .flatMap(b -> walletRepository.findByUserIdForUpdate(b.getBidderId()))
-                        .ifPresent(w -> {
-                            w.setCoinBalance(w.getCoinBalance().add(refundAmount));
-                            walletRepository.save(w);
-                            WalletTransaction tx = new WalletTransaction();
-                            tx.setWalletId(w.getId());
-                            tx.setPaymentId(payment.getId());
-                            tx.setTransactionType("REFUND");
-                            tx.setAmount(refundAmount);
-                            tx.setStatus("SUCCESS");
-                            tx.setDescription("Hoàn tiền đơn hàng #ORD-" + order.getId());
-                            tx.setCreatedAt(now);
-                            transactionRepository.save(tx);
-                        });
-                }
+            Payment payment = paymentRepository
+                .findById(refund.getPaymentId())
+                .orElseThrow(() ->
+                    new BadRequestServiceException("Không tìm thấy thanh toán của yêu cầu hoàn tiền", ENTITY_NAME, "paymentnotfound")
+                );
+            AuctionOrder order = orderRepository
+                .findByIdForUpdate(payment.getOrderId())
+                .orElseThrow(() ->
+                    new BadRequestServiceException("Không tìm thấy đơn hàng của yêu cầu hoàn tiền", ENTITY_NAME, "ordernotfound")
+                );
+            if (!isPaidStatus(payment.getPaymentStatus())) {
+                throw new BadRequestServiceException("Thanh toán chưa hoàn tất, không thể hoàn tiền", ENTITY_NAME, "paymentnotpaid");
             }
+            // Tổng hoàn tiền đã duyệt cho cùng thanh toán không được vượt quá số tiền đã thanh toán.
+            BigDecimal paidAmount = payment.getAmount() == null ? BigDecimal.ZERO : payment.getAmount();
+            BigDecimal alreadyRefunded = refundRepository.sumAmountByPaymentIdAndStatus(payment.getId(), "APPROVED");
+            BigDecimal refundable = paidAmount.subtract(alreadyRefunded == null ? BigDecimal.ZERO : alreadyRefunded);
+            if (refundAmount == null || refundAmount.signum() <= 0 || refundAmount.compareTo(refundable) > 0) {
+                throw new BadRequestServiceException(
+                    "Số tiền hoàn không hợp lệ (tối đa còn có thể hoàn: " + refundable.max(BigDecimal.ZERO) + " VND)",
+                    ENTITY_NAME,
+                    "invalidrefundamount"
+                );
+            }
+            Long buyerId = auctionResultRepository
+                .findById(order.getAuctionId())
+                .flatMap(ar -> ar.getWinningBidId() != null ? bidRepository.findById(ar.getWinningBidId()) : Optional.empty())
+                .map(Bid::getBidderId)
+                .orElseThrow(() ->
+                    new BadRequestServiceException("Không xác định được người mua của đơn hàng", ENTITY_NAME, "buyernotfound")
+                );
+            Wallet w = walletRepository
+                .findByUserIdForUpdate(buyerId)
+                .orElseThrow(() ->
+                    new BadRequestServiceException(
+                        "Ví của người mua chưa được khởi tạo, không thể hoàn tiền",
+                        ENTITY_NAME,
+                        "walletnotfound"
+                    )
+                );
+
+            w.setCoinBalance(w.getCoinBalance().add(refundAmount));
+            walletRepository.save(w);
+            WalletTransaction tx = new WalletTransaction();
+            tx.setWalletId(w.getId());
+            tx.setPaymentId(payment.getId());
+            tx.setTransactionType("REFUND");
+            tx.setAmount(refundAmount);
+            tx.setStatus("SUCCESS");
+            tx.setDescription("Hoàn tiền đơn hàng #ORD-" + order.getId());
+            tx.setCreatedAt(now);
+            transactionRepository.save(tx);
+
+            order.setOrderStatus("REFUND");
+            orderRepository.save(order);
+            refund.setStatus("APPROVED");
         } else {
             refund.setStatus("REJECTED");
         }

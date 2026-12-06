@@ -1,6 +1,7 @@
 package com.auction.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -113,7 +114,7 @@ class FinanceAdminServiceTest {
         tx.setId(99L);
         tx.setStatus("PENDING");
 
-        when(withdrawalRepository.findById(50L)).thenReturn(Optional.of(w));
+        when(withdrawalRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(w));
         when(walletRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(wallet));
         when(transactionRepository.findByWithdrawalRequestIdOrderByCreatedAtAscIdAsc(50L)).thenReturn(List.of(tx));
 
@@ -136,6 +137,8 @@ class FinanceAdminServiceTest {
         Payment payment = new Payment();
         payment.setId(301L);
         payment.setOrderId(45L);
+        payment.setAmount(new BigDecimal("14000000"));
+        payment.setPaymentStatus("PAID");
 
         AuctionOrder order = new AuctionOrder();
         order.setId(45L);
@@ -155,13 +158,14 @@ class FinanceAdminServiceTest {
         wallet.setUserId(4L);
         wallet.setCoinBalance(new BigDecimal("1000000"));
 
-        when(refundRepository.findById(12L)).thenReturn(Optional.of(refund));
+        when(refundRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(refund));
         when(paymentRepository.findById(301L)).thenReturn(Optional.of(payment));
-        when(orderRepository.findById(45L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(45L)).thenReturn(Optional.of(order));
         when(auctionResultRepository.findById(2L)).thenReturn(Optional.of(result));
         when(bidRepository.findById(100L)).thenReturn(Optional.of(winBid));
         when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.of(wallet));
         when(refundRepository.save(any(Refund.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(refundRepository.sumAmountByPaymentIdAndStatus(301L, "APPROVED")).thenReturn(BigDecimal.ZERO);
 
         Map<String, Object> res = financeAdminService.processRefundRequestAdmin(12L, "APPROVE", "Hủy phiên");
 
@@ -169,5 +173,62 @@ class FinanceAdminServiceTest {
         assertThat(order.getOrderStatus()).isEqualTo("REFUND");
         assertThat(wallet.getCoinBalance()).isEqualByComparingTo("9000000");
         verify(transactionRepository).save(any(WalletTransaction.class));
+    }
+
+    private Refund pendingRefund(String amount) {
+        Refund refund = new Refund();
+        refund.setId(12L);
+        refund.setPaymentId(301L);
+        refund.setAmount(new BigDecimal(amount));
+        refund.setStatus("PENDING");
+
+        Payment payment = new Payment();
+        payment.setId(301L);
+        payment.setOrderId(45L);
+        payment.setAmount(new BigDecimal("14000000"));
+        payment.setPaymentStatus("PAID");
+
+        AuctionOrder order = new AuctionOrder();
+        order.setId(45L);
+        order.setAuctionId(2L);
+        order.setOrderStatus("AWAITTING DELIVERY");
+
+        when(refundRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(refund));
+        when(paymentRepository.findById(301L)).thenReturn(Optional.of(payment));
+        when(orderRepository.findByIdForUpdate(45L)).thenReturn(Optional.of(order));
+        return refund;
+    }
+
+    @Test
+    void processRefundRequestAdmin_shouldRejectAmountAboveRemainingRefundable() {
+        Refund refund = pendingRefund("5000000");
+        when(refundRepository.sumAmountByPaymentIdAndStatus(301L, "APPROVED")).thenReturn(new BigDecimal("10000000"));
+
+        assertThatThrownBy(() -> financeAdminService.processRefundRequestAdmin(12L, "APPROVE", null))
+            .isInstanceOf(BadRequestServiceException.class)
+            .hasMessageContaining("Số tiền hoàn không hợp lệ");
+        assertThat(refund.getStatus()).isEqualTo("PENDING");
+        verify(transactionRepository, never()).save(any(WalletTransaction.class));
+    }
+
+    @Test
+    void processRefundRequestAdmin_shouldFailWhenBuyerWalletMissing() {
+        Refund refund = pendingRefund("1000000");
+        when(refundRepository.sumAmountByPaymentIdAndStatus(301L, "APPROVED")).thenReturn(BigDecimal.ZERO);
+        AuctionResult result = new AuctionResult();
+        result.setAuctionId(2L);
+        result.setWinningBidId(100L);
+        Bid winBid = new Bid();
+        winBid.setId(100L);
+        winBid.setBidderId(4L);
+        when(auctionResultRepository.findById(2L)).thenReturn(Optional.of(result));
+        when(bidRepository.findById(100L)).thenReturn(Optional.of(winBid));
+        when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> financeAdminService.processRefundRequestAdmin(12L, "APPROVE", null)).isInstanceOf(
+            BadRequestServiceException.class
+        );
+        assertThat(refund.getStatus()).isEqualTo("PENDING");
+        verify(refundRepository, never()).save(any(Refund.class));
     }
 }

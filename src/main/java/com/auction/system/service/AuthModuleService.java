@@ -27,6 +27,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.CacheManager;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.core.Authentication;
@@ -40,6 +42,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tech.jhipster.config.JHipsterConstants;
 
 @Service
 @Transactional
@@ -59,6 +62,9 @@ public class AuthModuleService {
     private final MailService mailService;
     private final CacheManager cacheManager;
     private final OtpAttemptGuard otpAttemptGuard;
+    private final TokenRevocationService tokenRevocationService;
+    /** Chỉ ghi mã OTP ra log (mức DEBUG) khi chạy profile dev. */
+    private final boolean devProfile;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -79,7 +85,9 @@ public class AuthModuleService {
         AuthenticationManagerBuilder authenticationManagerBuilder,
         MailService mailService,
         CacheManager cacheManager,
-        OtpAttemptGuard otpAttemptGuard
+        OtpAttemptGuard otpAttemptGuard,
+        TokenRevocationService tokenRevocationService,
+        Environment env
     ) {
         this.userRepository = userRepository;
         this.authorityRepository = authorityRepository;
@@ -91,6 +99,8 @@ public class AuthModuleService {
         this.mailService = mailService;
         this.cacheManager = cacheManager;
         this.otpAttemptGuard = otpAttemptGuard;
+        this.tokenRevocationService = tokenRevocationService;
+        this.devProfile = env.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_DEVELOPMENT));
     }
 
     public Map<String, Object> register(RegisterRequestDTO req) {
@@ -143,7 +153,7 @@ public class AuthModuleService {
         otp.setExpiresAt(Instant.now().plus(5, ChronoUnit.MINUTES));
         otpRepository.save(otp);
 
-        LOG.info("[DEV OTP] Mã xác thực đăng ký cho {} là: {}", email, otpCode);
+        logDevOtp("đăng ký", email, otpCode);
         sendOtpEmailIfConfigured(
             email,
             "[AuctionHub] Mã OTP xác thực đăng ký tài khoản",
@@ -184,15 +194,23 @@ public class AuthModuleService {
             throw new BadRequestServiceException("Vui lòng nhập email hoặc số điện thoại", ENTITY_NAME, "emailrequired");
         }
         String identifier = emailOrPhone.trim();
-        User user = userRepository
+        boolean isEmail = identifier.contains("@");
+        Optional<User> found = userRepository
             .findOneByEmailIgnoreCase(identifier)
             .or(() -> userRepository.findOneByLogin(identifier.toLowerCase(Locale.ROOT)))
-            .or(() -> userRepository.findOneByPhone(identifier))
-            .orElseThrow(() -> new BadRequestServiceException("Tài khoản không tồn tại", ENTITY_NAME, "usernotfound"));
+            .or(() -> userRepository.findOneByPhone(identifier));
 
-        if (user.isActivated()) {
-            throw new BadRequestServiceException("Email đã được xác minh trước đó", ENTITY_NAME, "alreadyverified");
+        // Chống dò tài khoản: không tồn tại hoặc đã xác minh đều trả cùng một phản hồi thành công, chỉ không gửi OTP
+        if (found.isEmpty() || found.get().isActivated() || found.get().getEmail() == null) {
+            if (isEmail) {
+                otpAttemptGuard.checkSendAllowed(identifier.toLowerCase(Locale.ROOT), "REGISTER_EMAIL");
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("email", isEmail ? identifier.toLowerCase(Locale.ROOT) : null);
+            data.put("otpExpiresIn", 300);
+            return data;
         }
+        User user = found.get();
 
         otpAttemptGuard.checkSendAllowed(user.getEmail(), "REGISTER_EMAIL");
         String otpCode = generateOtp();
@@ -203,7 +221,7 @@ public class AuthModuleService {
         otp.setExpiresAt(Instant.now().plus(5, ChronoUnit.MINUTES));
         otpRepository.save(otp);
 
-        LOG.info("[DEV OTP] Gửi lại mã xác thực đăng ký cho {} là: {}", user.getEmail(), otpCode);
+        logDevOtp("gửi lại đăng ký", user.getEmail(), otpCode);
         sendOtpEmailIfConfigured(
             user.getEmail(),
             "[AuctionHub] Mã OTP xác thực đăng ký tài khoản",
@@ -222,18 +240,27 @@ public class AuthModuleService {
 
     public AuthTokenDTO login(LoginRequestDTO req, HttpServletRequest httpReq) {
         String identifier = req.getEmailOrPhone().trim();
+        // Chỉ báo lỗi "chưa xác minh"/"bị khóa" khi mật khẩu đúng, để không lộ trạng thái tài khoản cho người đoán mò.
+        // Mật khẩu sai thì để AuthenticationManager trả lỗi sai thông tin đăng nhập chung (401).
         userRepository
             .findOneByEmailIgnoreCase(identifier)
             .or(() -> userRepository.findOneByLogin(identifier.toLowerCase(Locale.ROOT)))
             .or(() -> userRepository.findOneByPhone(identifier))
+            .filter(u -> !u.isActivated() || isLockedStatus(u.getAccountStatus()))
+            .filter(u -> passwordEncoder.matches(req.getPassword(), u.getPassword()))
             .ifPresent(u -> {
-                if (!u.isActivated() && passwordEncoder.matches(req.getPassword(), u.getPassword())) {
+                if (!u.isActivated()) {
                     throw new BadRequestServiceException(
                         "Email chưa được xác minh, hãy xác minh trước khi đăng nhập",
                         ENTITY_NAME,
                         "emailnotverified"
                     );
                 }
+                throw new BadRequestServiceException(
+                    "Tài khoản đã bị khóa hoặc tạm ngưng, vui lòng liên hệ quản trị viên",
+                    ENTITY_NAME,
+                    "accountlocked"
+                );
             });
 
         UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(identifier, req.getPassword());
@@ -283,11 +310,7 @@ public class AuthModuleService {
             .findById(session.getUserId())
             .orElseThrow(() -> new BadRequestServiceException("User không tồn tại", ENTITY_NAME, "usernotfound"));
 
-        if (
-            !user.isActivated() ||
-            "LOCKED".equalsIgnoreCase(user.getAccountStatus()) ||
-            "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())
-        ) {
+        if (!user.isActivated() || isLockedStatus(user.getAccountStatus())) {
             throw new BadRequestServiceException("Tài khoản đã bị khóa hoặc chưa kích hoạt", ENTITY_NAME, "accountinactive");
         }
 
@@ -322,11 +345,17 @@ public class AuthModuleService {
             throw new BadRequestServiceException("Vui lòng nhập email", ENTITY_NAME, "emailrequired");
         }
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
-        userRepository
-            .findOneByEmailIgnoreCase(normalizedEmail)
-            .orElseThrow(() -> new BadRequestServiceException("Email chưa được đăng ký", ENTITY_NAME, "emailnotfound"));
-
         otpAttemptGuard.checkSendAllowed(normalizedEmail, "FORGOT_PASSWORD");
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("email", normalizedEmail);
+        data.put("otpExpiresIn", 300);
+
+        // Chống dò tài khoản: email chưa đăng ký vẫn nhận cùng phản hồi thành công, chỉ không tạo/gửi OTP
+        if (userRepository.findOneByEmailIgnoreCase(normalizedEmail).isEmpty()) {
+            return data;
+        }
+
         String otpCode = generateOtp();
         OtpVerification otp = new OtpVerification();
         otp.setEmail(normalizedEmail);
@@ -335,16 +364,12 @@ public class AuthModuleService {
         otp.setExpiresAt(Instant.now().plus(5, ChronoUnit.MINUTES));
         otpRepository.save(otp);
 
-        LOG.info("[DEV OTP] Mã OTP khôi phục mật khẩu cho {} là: {}", normalizedEmail, otpCode);
+        logDevOtp("khôi phục mật khẩu", normalizedEmail, otpCode);
         sendOtpEmailIfConfigured(
             normalizedEmail,
             "[AuctionHub] Mã OTP khôi phục mật khẩu",
             "Xin chào,\n\nMã OTP khôi phục mật khẩu của bạn là: " + otpCode + "\nMã có hiệu lực trong 5 phút."
         );
-
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("email", normalizedEmail);
-        data.put("otpExpiresIn", 300);
         return data;
     }
 
@@ -352,7 +377,7 @@ public class AuthModuleService {
         String email = req.getEmail().trim().toLowerCase(Locale.ROOT);
         OtpVerification otp = otpRepository
             .findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(email, "FORGOT_PASSWORD")
-            .orElseThrow(() -> new BadRequestServiceException("Mã OTP không tồn tại", ENTITY_NAME, "otpinvalid"));
+            .orElseThrow(() -> new BadRequestServiceException("Mã OTP không đúng hoặc đã hết hạn", ENTITY_NAME, "otpinvalid"));
 
         checkOtpCode(otp, req.getOtpCode());
 
@@ -383,6 +408,10 @@ public class AuthModuleService {
 
         otp.setUsed(true);
         otpRepository.save(otp);
+
+        // Đặt lại mật khẩu: đăng xuất mọi thiết bị (xóa refresh token) và vô hiệu hóa access token đã cấp
+        sessionRepository.deleteByUserId(user.getId());
+        tokenRevocationService.revokeAllTokens(user.getId());
     }
 
     private String createJwtToken(Authentication authentication, Long userId) {
@@ -417,6 +446,17 @@ public class AuthModuleService {
         }
         if (user.getEmail() != null && cacheManager.getCache(UserRepository.USERS_BY_EMAIL_CACHE) != null) {
             cacheManager.getCache(UserRepository.USERS_BY_EMAIL_CACHE).evictIfPresent(user.getEmail());
+        }
+    }
+
+    private static boolean isLockedStatus(String accountStatus) {
+        return "LOCKED".equalsIgnoreCase(accountStatus) || "SUSPENDED".equalsIgnoreCase(accountStatus);
+    }
+
+    /** Ghi mã OTP ra log để tiện thử nghiệm — chỉ ở profile dev và mức DEBUG, không bao giờ ở môi trường thật. */
+    private void logDevOtp(String purpose, String email, String otpCode) {
+        if (devProfile) {
+            LOG.debug("[DEV OTP] Mã OTP {} cho {} là: {}", purpose, email, otpCode);
         }
     }
 

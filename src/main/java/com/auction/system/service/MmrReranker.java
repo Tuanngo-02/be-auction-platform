@@ -47,6 +47,10 @@ public final class MmrReranker {
         double max = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < size; i++) {
             rel[i] = relevance.applyAsDouble(pool.get(i));
+            // Điểm không hữu hạn (NaN / Infinity) coi như 0 để không làm hỏng chuẩn hóa min-max.
+            if (!Double.isFinite(rel[i])) {
+                rel[i] = 0;
+            }
             vecs[i] = vector.apply(pool.get(i));
             min = Math.min(min, rel[i]);
             max = Math.max(max, rel[i]);
@@ -72,6 +76,15 @@ public final class MmrReranker {
                     best = i;
                 }
             }
+            if (best == -1) {
+                // Phòng hờ: mọi điểm đều không so sánh được → lấy phần tử đầu tiên chưa chọn.
+                for (int i = 0; i < size; i++) {
+                    if (!picked[i]) {
+                        best = i;
+                        break;
+                    }
+                }
+            }
             picked[best] = true;
             result.add(pool.get(best));
             float[] chosen = vecs[best];
@@ -80,7 +93,10 @@ public final class MmrReranker {
             }
             for (int i = 0; i < size; i++) {
                 if (!picked[i] && vecs[i] != null && vecs[i].length == chosen.length) {
-                    maxSim[i] = Math.max(maxSim[i], ProductVectorCache.dot(vecs[i], chosen));
+                    double sim = ProductVectorCache.dot(vecs[i], chosen);
+                    if (Double.isFinite(sim)) {
+                        maxSim[i] = Math.max(maxSim[i], sim);
+                    }
                 }
             }
         }

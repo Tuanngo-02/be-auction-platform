@@ -95,6 +95,7 @@ class PopularityServiceTest {
     @Test
     void emptyCacheComputesAndWritesCache() {
         when(bucket.get()).thenReturn(null);
+        when(popularityRepository.findActiveCategoryIds(NOW)).thenReturn(List.of(7L));
         when(popularityRepository.findHotAuctions(NOW, 1, 1, 4, 7L, PopularityConfigService.MAX_TOP_SIZE)).thenReturn(
             List.of(new HotAuctionScore(2L, 7L, 5, 0, 1, 1), new HotAuctionScore(4L, 7L, 4, 0.25, 0.75, 0.75))
         );
@@ -109,6 +110,17 @@ class PopularityServiceTest {
         assertThat(result.get(1)).containsEntry("rank", 2).containsEntry("hotScore", 4.0);
         verify(redissonClient, times(2)).getBucket("popularity:hot:category:7", StringCodec.INSTANCE); // đọc rồi ghi
         verify(bucket).set("2:5.0,4:4.0", Duration.ofMinutes(10));
+    }
+
+    @Test
+    void unknownCategoryReturnsEmptyWithoutComputingOrCaching() {
+        when(bucket.get()).thenReturn(null);
+        when(popularityRepository.findActiveCategoryIds(NOW)).thenReturn(List.of(7L));
+
+        assertThat(service.getHotAuctions(999L, null)).isEmpty();
+
+        verify(popularityRepository, never()).findHotAuctions(any(), anyDouble(), anyDouble(), anyDouble(), any(), anyInt());
+        verify(bucket, never()).set(any(), any(Duration.class));
     }
 
     @Test

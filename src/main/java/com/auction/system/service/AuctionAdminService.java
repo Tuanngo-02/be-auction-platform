@@ -14,6 +14,10 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -108,38 +112,16 @@ public class AuctionAdminService {
     // ===================================================================== Overview
 
     public Map<String, Object> getOverview() {
-        List<Product> products = productRepository.findAll();
-        List<Auction> auctions = auctionRepository.findAll();
         Instant weekAgo = Instant.now().minus(7, ChronoUnit.DAYS);
         Map<String, Object> data = new LinkedHashMap<>();
+        // Đếm trực tiếp trong DB thay vì nạp toàn bộ bảng products/auctions.
         data.put(
             "pendingProducts",
-            products
-                .stream()
-                .filter(p -> "PENDING".equals(p.getApprovalStatus()))
-                .count()
+            productRepository.count((Specification<Product>) (root, query, cb) -> cb.equal(root.get("approvalStatus"), "PENDING"))
         );
-        data.put(
-            "pendingAuctions",
-            auctions
-                .stream()
-                .filter(a -> "PENDING_REVIEW".equals(a.getStatus()))
-                .count()
-        );
-        data.put(
-            "activeAuctions",
-            auctions
-                .stream()
-                .filter(a -> "ACTIVE".equals(a.getStatus()))
-                .count()
-        );
-        data.put(
-            "pausedAuctions",
-            auctions
-                .stream()
-                .filter(a -> "PAUSED".equals(a.getStatus()))
-                .count()
-        );
+        data.put("pendingAuctions", auctionRepository.countByStatus("PENDING_REVIEW"));
+        data.put("activeAuctions", auctionRepository.countByStatus("ACTIVE"));
+        data.put("pausedAuctions", auctionRepository.countByStatus("PAUSED"));
         data.put("openAlerts", fraudAlertRepository.count());
         data.put(
             "reportsLast7Days",
@@ -249,7 +231,10 @@ public class AuctionAdminService {
     @Transactional
     public Map<String, Object> moderateProduct(Long productId, String decision, String reason) {
         User admin = currentUser();
-        Product p = findProduct(productId);
+        // Khóa dòng sản phẩm: seller sửa song song (SellerProductService cũng FOR UPDATE) sẽ chờ quyết định duyệt xong.
+        Product p = productRepository
+            .findByIdForUpdate(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm"));
         String normalized = normalizeDecision(decision);
         if (!"PENDING".equals(p.getApprovalStatus())) {
             throw bad("Chỉ xét duyệt sản phẩm đang ở trạng thái chờ duyệt", "productnotpending");
@@ -303,38 +288,70 @@ public class AuctionAdminService {
         String statusFilter = StringUtils.isBlank(status) ? null : status.trim().toUpperCase(Locale.ROOT);
         Instant from = fromDate == null ? null : fromDate.atStartOfDay(VN_ZONE).toInstant();
         Instant to = toDate == null ? null : toDate.plusDays(1).atStartOfDay(VN_ZONE).toInstant();
+        String kw = StringUtils.isBlank(keyword) ? null : keyword.trim().toLowerCase(Locale.ROOT);
 
+        // Lọc + phân trang trong DB (trước đây nạp toàn bộ products/auctions/fraud_alert rồi lọc trong bộ nhớ).
+        Specification<Auction> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
+            if (statusFilter != null && !"ALL".equals(statusFilter)) {
+                if ("FINISHED".equals(statusFilter)) {
+                    // Dữ liệu seed cũ dùng ENDED cho phiên đã kết thúc (xem normalizeStatus).
+                    predicates.add(root.get("status").in("FINISHED", "ENDED"));
+                } else if ("ENDED".equals(statusFilter)) {
+                    // Trạng thái sau chuẩn hóa không bao giờ là ENDED -> không khớp phiên nào (giữ hành vi cũ).
+                    predicates.add(cb.disjunction());
+                } else {
+                    predicates.add(cb.equal(root.get("status"), statusFilter));
+                }
+            }
+            if (sellerId != null || kw != null) {
+                jakarta.persistence.criteria.Join<Auction, Product> product = root.join("product");
+                if (sellerId != null) {
+                    predicates.add(cb.equal(product.get("sellerId"), sellerId));
+                }
+                if (kw != null) {
+                    predicates.add(cb.like(cb.lower(product.get("productInformation")), "%" + escapeLike(kw) + "%", '\\'));
+                }
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("startAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThan(root.get("startAt"), to));
+            }
+            return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        int safePage = Math.max(page, 0);
+        int safeSize = size <= 0 ? 10 : Math.min(size, 100);
+        Page<Auction> auctionPage = auctionRepository.findAll(
+            spec,
+            PageRequest.of(safePage, safeSize, Sort.by(Sort.Order.desc("startAt"), Sort.Order.desc("id")))
+        );
+        List<Auction> auctions = auctionPage.getContent();
+        if (auctions.isEmpty()) {
+            return new PageResponseDTO<>(new ArrayList<>(), auctionPage.getTotalElements(), safePage, safeSize);
+        }
+
+        List<Long> auctionIds = auctions.stream().map(Auction::getId).toList();
         Map<Long, Product> productById = productRepository
-            .findAll()
+            .findAllById(auctions.stream().map(Auction::getProductId).filter(Objects::nonNull).distinct().toList())
             .stream()
             .collect(Collectors.toMap(Product::getId, Function.identity()));
-        List<Auction> auctions = auctionRepository
-            .findAll()
-            .stream()
-            .filter(a -> statusFilter == null || "ALL".equals(statusFilter) || statusFilter.equals(normalizeStatus(a.getStatus())))
-            .filter(a -> {
-                Product p = productById.get(a.getProductId());
-                if (sellerId != null && (p == null || !sellerId.equals(p.getSellerId()))) {
-                    return false;
-                }
-                return (
-                    StringUtils.isBlank(keyword) || (p != null && StringUtils.containsIgnoreCase(p.getProductInformation(), keyword.trim()))
-                );
-            })
-            .filter(a -> from == null || (a.getStartAt() != null && !a.getStartAt().isBefore(from)))
-            .filter(a -> to == null || (a.getStartAt() != null && a.getStartAt().isBefore(to)))
-            .sorted(Comparator.comparing(Auction::getStartAt, Comparator.nullsLast(Comparator.reverseOrder())))
-            .toList();
-
-        ProductContext ctx = loadProductContext(new ArrayList<>(productById.values()));
+        ProductContext ctx = loadProductContext(productById.values());
         Map<Long, Long> alertCount = fraudAlertRepository
-            .findAll()
+            .findByAuctionIdInOrderByCreatedAtDescIdDesc(auctionIds)
             .stream()
             .collect(Collectors.groupingBy(FraudAlert::getAuctionId, Collectors.counting()));
+        Map<Long, BidRepository.AuctionBidStatsProjection> bidStats = bidRepository
+            .findBidStatsByAuctionIdsAndValidityStatus(auctionIds, VALID)
+            .stream()
+            .collect(Collectors.toMap(BidRepository.AuctionBidStatsProjection::getAuctionId, Function.identity()));
+        Map<Long, String> sellerNames = userNames(productById.values().stream().map(Product::getSellerId).toList());
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Auction a : auctions) {
             Product p = productById.get(a.getProductId());
+            BidRepository.AuctionBidStatsProjection stats = bidStats.get(a.getId());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("auctionId", a.getId());
             row.put("productId", a.getProductId());
@@ -342,17 +359,34 @@ public class AuctionAdminService {
             row.put("productName", p == null ? null : ProductInfoFormat.parse(p.getProductInformation()).name());
             row.put("thumbnailUrl", ctx.thumbnail(a.getProductId()));
             row.put("sellerId", p == null ? null : p.getSellerId());
-            row.put("sellerName", p == null ? null : userName(p.getSellerId()));
+            row.put("sellerName", p == null ? null : sellerNames.get(p.getSellerId()));
             row.put("startingPrice", a.getStartingPrice());
-            row.put("currentPrice", currentPrice(a));
-            row.put("bidCount", bidRepository.countByAuctionIdAndValidityStatus(a.getId(), VALID));
+            row.put("currentPrice", stats != null && stats.getMaxBidAmount() != null ? stats.getMaxBidAmount() : a.getStartingPrice());
+            row.put("bidCount", stats == null ? 0L : stats.getBidCount());
             row.put("startAt", a.getStartAt());
             row.put("endAt", a.getEndAt());
             row.put("status", normalizeStatus(a.getStatus()));
             row.put("alertCount", alertCount.getOrDefault(a.getId(), 0L));
             rows.add(row);
         }
-        return paginate(rows, page, size);
+        return new PageResponseDTO<>(rows, auctionPage.getTotalElements(), safePage, safeSize);
+    }
+
+    /** Nạp tên hiển thị của nhiều người dùng trong 1 truy vấn. */
+    private Map<Long, String> userNames(Collection<Long> userIds) {
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> names = new HashMap<>();
+        for (User u : userRepository.findAllById(ids)) {
+            names.put(u.getId(), displayName(u));
+        }
+        return names;
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     public Map<String, Object> getAuctionDetail(Long auctionId) {

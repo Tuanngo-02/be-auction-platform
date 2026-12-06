@@ -30,6 +30,7 @@ public class UserProfileService {
     private final LoginSessionRepository sessionRepository;
     private final PasswordEncoder passwordEncoder;
     private final CacheManager cacheManager;
+    private final TokenRevocationService tokenRevocationService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -39,13 +40,15 @@ public class UserProfileService {
         AddressRepository addressRepository,
         LoginSessionRepository sessionRepository,
         PasswordEncoder passwordEncoder,
-        CacheManager cacheManager
+        CacheManager cacheManager,
+        TokenRevocationService tokenRevocationService
     ) {
         this.userRepository = userRepository;
         this.addressRepository = addressRepository;
         this.sessionRepository = sessionRepository;
         this.passwordEncoder = passwordEncoder;
         this.cacheManager = cacheManager;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @Transactional(readOnly = true)
@@ -140,6 +143,9 @@ public class UserProfileService {
         userRepository.save(user);
         clearUserCaches(user);
         recordAuditLog(user.getId(), "CHANGE_PASSWORD");
+        // Đổi mật khẩu: đăng xuất mọi thiết bị (kể cả phiên hiện tại) và vô hiệu hóa access token đã cấp
+        sessionRepository.deleteByUserId(user.getId());
+        tokenRevocationService.revokeAllTokens(user.getId());
     }
 
     @Transactional(readOnly = true)

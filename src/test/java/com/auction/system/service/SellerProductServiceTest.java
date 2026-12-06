@@ -24,6 +24,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Unit tests for {@link SellerProductService}.
@@ -70,7 +71,8 @@ class SellerProductServiceTest {
             auctionRepository,
             userRepository,
             aiImageCheckService,
-            new AutoAuctionService(auctionRepository)
+            new AutoAuctionService(auctionRepository),
+            mock(PlatformTransactionManager.class)
         );
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
@@ -121,6 +123,41 @@ class SellerProductServiceTest {
         assertThat(result.getProductId()).isEqualTo(55L);
         assertThat(result.getApprovalStatus()).isEqualTo("PENDING");
         verify(imageAnalysisRepository).save(any(ImageAnalysis.class));
+    }
+
+    @Test
+    void createProductRejectsUntrustedImageUrlsAndTooManyImages() {
+        when(categoryRepository.existsById(1L)).thenReturn(true);
+
+        for (String badUrl : List.of(
+            "http://169.254.169.254/latest/meta-data",
+            "https://evil.example.com/a.jpg",
+            "/api/files/../secret.png",
+            "/api/files/a.svg"
+        )) {
+            SellerProductRequestDTO req = new SellerProductRequestDTO();
+            req.setProductInformation("Đồng hồ Omega Seamaster 300M chính hãng");
+            req.setCategoryId(1L);
+            req.setCondition("NEW");
+            req.setImageUrls(List.of(badUrl));
+            assertThatThrownBy(() -> sellerProductService.createProduct(req))
+                .isInstanceOf(BadRequestServiceException.class)
+                .hasMessageContaining("Đường dẫn ảnh không hợp lệ");
+        }
+
+        SellerProductRequestDTO tooMany = new SellerProductRequestDTO();
+        tooMany.setProductInformation("Đồng hồ Omega Seamaster 300M chính hãng");
+        tooMany.setCategoryId(1L);
+        tooMany.setCondition("NEW");
+        tooMany.setImageUrls(
+            java.util.stream.IntStream.range(0, 11)
+                .mapToObj(i -> "/api/files/img-" + i + ".png")
+                .toList()
+        );
+        assertThatThrownBy(() -> sellerProductService.createProduct(tooMany))
+            .isInstanceOf(BadRequestServiceException.class)
+            .hasMessageContaining("tối đa 10 ảnh");
+        verify(productRepository, never()).save(any(Product.class));
     }
 
     @Test

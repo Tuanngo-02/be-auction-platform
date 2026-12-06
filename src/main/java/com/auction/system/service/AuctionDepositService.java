@@ -19,7 +19,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Đặt cọc tham gia phiên đấu giá (UC-AUT-BID-03/04/13, WAL-07).
@@ -65,6 +67,7 @@ public class AuctionDepositService {
     private final AuctionResultRepository auctionResultRepository;
     private final BidRepository bidRepository;
     private final ProductImageRepository productImageRepository;
+    private final TransactionTemplate transactionTemplate;
 
     public AuctionDepositService(
         WalletService walletService,
@@ -75,7 +78,8 @@ public class AuctionDepositService {
         AuctionParticipationRepository participationRepository,
         AuctionResultRepository auctionResultRepository,
         BidRepository bidRepository,
-        ProductImageRepository productImageRepository
+        ProductImageRepository productImageRepository,
+        TransactionTemplate transactionTemplate
     ) {
         this.walletService = walletService;
         this.walletRepository = walletRepository;
@@ -86,8 +90,10 @@ public class AuctionDepositService {
         this.auctionResultRepository = auctionResultRepository;
         this.bidRepository = bidRepository;
         this.productImageRepository = productImageRepository;
+        this.transactionTemplate = transactionTemplate;
     }
 
+    /** Nguồn duy nhất cho số tiền cọc bắt buộc của một phiên (10% giá khởi điểm, làm tròn lên đến đồng). */
     public static BigDecimal requiredDeposit(Auction auction) {
         return nz(auction.getStartingPrice())
             .multiply(DEPOSIT_RATE)
@@ -159,8 +165,15 @@ public class AuctionDepositService {
 
     // ------------------------------------------------------------------ Hoàn cọc tự động sau khi phiên đóng
 
+    /**
+     * Job hoàn cọc: chạy ngoài transaction, mỗi khoản cọc được xử lý trong một transaction riêng
+     * (lỗi ở một khoản không làm rollback cả lô). Mỗi khoản được chuyển LOCKED → RELEASED bằng UPDATE có điều kiện
+     * trước khi cộng tiền, nên hai lượt chạy chồng nhau (hoặc nhiều instance) không thể hoàn trùng.
+     */
+    // SUPPORTS: scheduler gọi không có giao dịch bao ngoài -> mỗi khoản cọc chạy giao dịch riêng (TransactionTemplate);
+    // khi được gọi trong một giao dịch sẵn có (vd. test @Transactional) thì tham gia giao dịch đó.
     @Scheduled(fixedDelayString = "${application.wallet.release-interval-ms:60000}", initialDelay = 30000)
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void releaseDepositsOfClosedAuctions() {
         List<Deposit> deposits = depositRepository.findLockedByAuctionStatusIn(CLOSED_STATUSES);
         if (deposits.isEmpty()) {
@@ -176,21 +189,53 @@ public class AuctionDepositService {
             if (auction == null) {
                 continue;
             }
-            if (FINISHED_STATUSES.contains(auction.getStatus()) && Objects.equals(winnerOf(auction.getId()), deposit.getBidderId())) {
-                continue; // Cọc của người thắng được giữ để khấu trừ khi thanh toán.
+            try {
+                Boolean done = transactionTemplate.execute(status -> releaseOne(deposit, auction));
+                if (Boolean.TRUE.equals(done)) {
+                    released++;
+                    String reason = FINISHED_STATUSES.contains(auction.getStatus()) ? "phiên đã kết thúc" : "phiên đã bị hủy";
+                    walletService.notifyQuietly(
+                        deposit.getBidderId(),
+                        "Đã hoàn " + money(deposit.getAmount()) + " tiền cọc phiên #AUC-" + auction.getId() + " về ví do " + reason + "."
+                    );
+                }
+            } catch (RuntimeException ex) {
+                LOG.error("Failed to release deposit {} of auction {}", deposit.getId(), deposit.getAuctionId(), ex);
             }
-            Wallet wallet = walletService.lockWallet(deposit.getBidderId());
-            String reason = FINISHED_STATUSES.contains(auction.getStatus()) ? "phiên đã kết thúc" : "phiên đã bị hủy";
-            release(wallet, deposit, "Hoàn tiền cọc phiên #AUC-" + auction.getId() + " (" + reason + ")");
-            walletService.notifyQuietly(
-                deposit.getBidderId(),
-                "Đã hoàn " + money(deposit.getAmount()) + " tiền cọc phiên #AUC-" + auction.getId() + " về ví do " + reason + "."
-            );
-            released++;
         }
         if (released > 0) {
             LOG.info("Released {} auction deposits", released);
         }
+    }
+
+    /** Hoàn một khoản cọc trong transaction hiện tại. Trả về {@code true} nếu đã cộng tiền ở lần gọi này. */
+    private boolean releaseOne(Deposit deposit, Auction auction) {
+        boolean finished = FINISHED_STATUSES.contains(auction.getStatus());
+        if (finished) {
+            // Phiên đã kết thúc nhưng chưa có AuctionResult: chưa biết ai thắng, để lượt chạy sau xử lý
+            // (tránh hoàn nhầm cọc của người thắng).
+            if (!auctionResultRepository.existsById(auction.getId())) {
+                return false;
+            }
+            if (Objects.equals(winnerOf(auction.getId()), deposit.getBidderId())) {
+                return false; // Cọc của người thắng được giữ để khấu trừ khi thanh toán.
+            }
+        }
+        // Chiếm quyền hoàn tiền nguyên tử: chỉ một luồng chuyển được LOCKED → RELEASED.
+        if (depositRepository.markReleasedIfLocked(deposit.getId()) != 1) {
+            return false;
+        }
+        Wallet wallet = walletService.lockWallet(deposit.getBidderId());
+        String reason = finished ? "phiên đã kết thúc" : "phiên đã bị hủy";
+        wallet.setCoinBalance(nz(wallet.getCoinBalance()).add(deposit.getAmount()));
+        walletRepository.save(wallet);
+        record(
+            wallet.getId(),
+            deposit,
+            WalletService.TYPE_DEPOSIT_RELEASE,
+            "Hoàn tiền cọc phiên #AUC-" + auction.getId() + " (" + reason + ")"
+        );
+        return true;
     }
 
     private Long winnerOf(Long auctionId) {
@@ -200,14 +245,6 @@ public class AuctionDepositService {
             .flatMap(bidRepository::findById)
             .map(Bid::getBidderId)
             .orElse(null);
-    }
-
-    private void release(Wallet wallet, Deposit deposit, String description) {
-        deposit.setStatus(DEPOSIT_RELEASED);
-        depositRepository.save(deposit);
-        wallet.setCoinBalance(nz(wallet.getCoinBalance()).add(deposit.getAmount()));
-        walletRepository.save(wallet);
-        record(wallet.getId(), deposit, WalletService.TYPE_DEPOSIT_RELEASE, description);
     }
 
     private void record(Long walletId, Deposit deposit, String type, String description) {

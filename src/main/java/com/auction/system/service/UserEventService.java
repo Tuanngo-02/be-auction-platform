@@ -1,5 +1,6 @@
 package com.auction.system.service;
 
+import com.auction.system.config.RecommendationAsyncConfiguration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -14,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Ghi nhật ký hành vi vào bảng {@code user_event} (VIEW, WATCH, UNWATCH, JOIN, BID).
- * Chạy {@link Async} để không làm chậm request; lỗi khi ghi chỉ được log, không ném ra ngoài.
+ * Chạy {@link Async} trên executor riêng {@code userEventExecutor} (hàng đợi có giới hạn, đầy thì bỏ sự kiện) để không làm chậm
+ * request; lỗi khi ghi chỉ được log, không ném ra ngoài.
  * Cần {@link Transactional}: pool Hikari tắt auto-commit nên ghi ngoài transaction sẽ không được commit.
  * Dữ liệu dùng để xuất CSV, hiệu chỉnh trọng số "Phiên hot" hoặc huấn luyện mô hình sau này.
  */
@@ -43,7 +45,7 @@ public class UserEventService {
      *
      * @param login người thực hiện; null = khách chưa đăng nhập (chỉ chấp nhận với VIEW)
      */
-    @Async
+    @Async(RecommendationAsyncConfiguration.USER_EVENT_EXECUTOR)
     @Transactional
     public void record(String login, Long auctionId, String eventType, Instant at) {
         record(login, auctionId, eventType, at, null);
@@ -54,7 +56,7 @@ public class UserEventService {
      *
      * @param ref null hoặc tối đa 30 ký tự
      */
-    @Async
+    @Async(RecommendationAsyncConfiguration.USER_EVENT_EXECUTOR)
     @Transactional
     public void record(String login, Long auctionId, String eventType, Instant at, String ref) {
         if (auctionId == null || !TYPES.contains(eventType) || (login == null && !VIEW.equals(eventType))) {
@@ -79,7 +81,7 @@ public class UserEventService {
      * Ghi sự kiện BID nếu người dùng vừa có bid hợp lệ trong phiên kể từ {@code since}.
      * (Đặt giá qua WebSocket không trả lỗi bằng exception nên phải dò lại trong bảng bid.)
      */
-    @Async
+    @Async(RecommendationAsyncConfiguration.USER_EVENT_EXECUTOR)
     @Transactional
     public void recordBidIfPlaced(String login, Long auctionId, Instant since) {
         if (login == null || auctionId == null) {

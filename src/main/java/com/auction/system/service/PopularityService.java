@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -43,6 +44,8 @@ public class PopularityService {
     public static final Duration CACHE_TTL = Duration.ofMinutes(10);
 
     private static final Logger LOG = LoggerFactory.getLogger(PopularityService.class);
+    /** Thời gian giữ trong RAM tập danh mục đang có phiên ACTIVE (chặn tạo key Redis cho danh mục không tồn tại). */
+    static final Duration ACTIVE_CATEGORIES_TTL = Duration.ofSeconds(60);
 
     /** Một mục trong danh sách đã xếp hạng. */
     public record RankedEntry(Long auctionId, double hotScore) {}
@@ -53,6 +56,8 @@ public class PopularityService {
     private final PublicAuctionService publicAuctionService;
     private final RedissonClient redissonClient;
     private Clock clock = Clock.systemUTC();
+    private volatile Set<Long> activeCategoryIds;
+    private volatile Instant activeCategoriesLoadedAt = Instant.EPOCH;
 
     public PopularityService(
         PopularityRepository popularityRepository,
@@ -88,6 +93,7 @@ public class PopularityService {
             List<RankedEntry> global = compute(null, cfg, now);
             writeCache(KEY_GLOBAL, global);
             List<Long> categoryIds = popularityRepository.findActiveCategoryIds(now);
+            rememberActiveCategories(categoryIds, now);
             for (Long categoryId : categoryIds) {
                 writeCache(cacheKey(categoryId), compute(categoryId, cfg, now));
             }
@@ -104,6 +110,33 @@ public class PopularityService {
 
     // ------------------------------------------------------------------ Đọc danh sách
 
+    /** Tập danh mục đang có phiên ACTIVE; giữ trong RAM {@link #ACTIVE_CATEGORIES_TTL}, job nền cũng làm mới. */
+    private Set<Long> activeCategoryIds(Instant now) {
+        Set<Long> ids = activeCategoryIds;
+        if (ids == null || !now.isBefore(activeCategoriesLoadedAt.plus(ACTIVE_CATEGORIES_TTL))) {
+            ids = rememberActiveCategories(popularityRepository.findActiveCategoryIds(now), now);
+        }
+        return ids;
+    }
+
+    /**
+     * Danh mục có phiên ACTIVE không. Nếu không có trong tập đang nhớ thì nạp lại một lần (truy vấn nhẹ) để danh mục
+     * vừa có phiên mở không bị trả rỗng tới 60 giây; id không tồn tại chỉ tốn truy vấn này, không tính điểm, không tạo key.
+     */
+    private boolean isActiveCategory(Long categoryId, Instant now) {
+        if (activeCategoryIds(now).contains(categoryId)) {
+            return true;
+        }
+        return rememberActiveCategories(popularityRepository.findActiveCategoryIds(now), now).contains(categoryId);
+    }
+
+    private Set<Long> rememberActiveCategories(List<Long> categoryIds, Instant now) {
+        Set<Long> ids = Set.copyOf(categoryIds);
+        activeCategoryIds = ids;
+        activeCategoriesLoadedAt = now;
+        return ids;
+    }
+
     /**
      * Danh sách thẻ phiên hot (cùng định dạng thẻ với GET /api/auctions) kèm {@code rank} (1 = hot nhất) và {@code hotScore}.
      *
@@ -118,6 +151,10 @@ public class PopularityService {
         String key = cacheKey(categoryId);
         List<RankedEntry> ranked = readCache(key);
         if (ranked == null) {
+            // Danh mục không tồn tại / không còn phiên ACTIVE: trả rỗng, không tính và không tạo key Redis cho id tùy ý.
+            if (categoryId != null && !isActiveCategory(categoryId, now)) {
+                return List.of();
+            }
             ranked = compute(categoryId, cfg, now);
             writeCache(key, ranked);
         }

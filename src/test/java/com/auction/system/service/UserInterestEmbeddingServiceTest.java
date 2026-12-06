@@ -135,13 +135,15 @@ class UserInterestEmbeddingServiceTest {
         })
             .when(jdbc)
             .query(contains("WHERE id = ?"), any(RowCallbackHandler.class), eq(9L));
-        when(embeddingRepository.findAllStates()).thenReturn(List.of());
+        when(embeddingRepository.findStatesByUserIds(List.of(9L))).thenReturn(List.of());
 
         service.onInterestsChanged(new UserInterestEmbeddingService.InterestsChangedEvent(9L));
 
         ArgumentCaptor<List<UserInterestEmbedding>> rows = ArgumentCaptor.forClass(List.class);
         verify(embeddingRepository).saveAll(rows.capture());
         assertThat(rows.getValue()).extracting(UserInterestEmbedding::getUserId).containsExactly(9L);
+        // Chỉ đọc trạng thái của người dùng này, không nạp toàn bảng.
+        verify(embeddingRepository, never()).findAllStates();
     }
 
     @Test

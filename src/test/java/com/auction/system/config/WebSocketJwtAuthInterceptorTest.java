@@ -83,17 +83,43 @@ class WebSocketJwtAuthInterceptorTest {
     }
 
     @Test
+    void sendToBrokerDestination_isRejectedEvenWhenAuthenticated() {
+        for (String dest : List.of("/topic/auction/1", "/queue/errors", "/user/bidder/queue/notifications")) {
+            StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SEND);
+            accessor.setDestination(dest);
+            accessor.setUser(new UsernamePasswordAuthenticationToken("bidder", null, List.of()));
+            Message<byte[]> msg = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+            assertThatThrownBy(() -> interceptor.preSend(msg, channel)).isInstanceOf(MessageDeliveryException.class);
+        }
+    }
+
+    @Test
+    void sendToAppDestination_isAllowedWhenAuthenticated() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SEND);
+        accessor.setDestination("/app/auction/1/bid");
+        accessor.setUser(new UsernamePasswordAuthenticationToken("bidder", null, List.of()));
+        Message<byte[]> msg = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(msg, channel)).isSameAs(msg);
+    }
+
+    @Test
     void subscribeAdminTopic_requiresAuctionAdminOrSuperAdmin() {
         StompHeaderAccessor bidderSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         bidderSub.setDestination("/topic/admin/fraud-alerts");
-        bidderSub.setUser(new UsernamePasswordAuthenticationToken("bidder", null, List.of(new SimpleGrantedAuthority(AuthoritiesConstants.BIDDER))));
+        bidderSub.setUser(
+            new UsernamePasswordAuthenticationToken("bidder", null, List.of(new SimpleGrantedAuthority(AuthoritiesConstants.BIDDER)))
+        );
         Message<byte[]> bidderMsg = MessageBuilder.createMessage(new byte[0], bidderSub.getMessageHeaders());
 
         assertThatThrownBy(() -> interceptor.preSend(bidderMsg, channel)).isInstanceOf(MessageDeliveryException.class);
 
         StompHeaderAccessor adminSub = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         adminSub.setDestination("/topic/admin/fraud-alerts");
-        adminSub.setUser(new UsernamePasswordAuthenticationToken("admin", null, List.of(new SimpleGrantedAuthority(AuthoritiesConstants.AUCTION_ADMIN))));
+        adminSub.setUser(
+            new UsernamePasswordAuthenticationToken("admin", null, List.of(new SimpleGrantedAuthority(AuthoritiesConstants.AUCTION_ADMIN)))
+        );
         Message<byte[]> adminMsg = MessageBuilder.createMessage(new byte[0], adminSub.getMessageHeaders());
 
         assertThat(interceptor.preSend(adminMsg, channel)).isSameAs(adminMsg);

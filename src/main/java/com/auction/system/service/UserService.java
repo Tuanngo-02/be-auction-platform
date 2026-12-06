@@ -4,6 +4,7 @@ import com.auction.system.config.Constants;
 import com.auction.system.domain.Authority;
 import com.auction.system.domain.User;
 import com.auction.system.repository.AuthorityRepository;
+import com.auction.system.repository.LoginSessionRepository;
 import com.auction.system.repository.UserRepository;
 import com.auction.system.security.AuthoritiesConstants;
 import com.auction.system.security.SecurityUtils;
@@ -41,28 +42,24 @@ public class UserService {
 
     private final CacheManager cacheManager;
 
+    private final LoginSessionRepository sessionRepository;
+
+    private final TokenRevocationService tokenRevocationService;
+
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
         AuthorityRepository authorityRepository,
-        CacheManager cacheManager
+        CacheManager cacheManager,
+        LoginSessionRepository sessionRepository,
+        TokenRevocationService tokenRevocationService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorityRepository = authorityRepository;
         this.cacheManager = cacheManager;
-    }
-
-    public Optional<User> activateRegistration(String key) {
-        LOG.debug("Activating user for activation key {}", key);
-        return userRepository.findOneByActivationKey(key).map(user -> {
-            // activate given user for the registration key.
-            user.setActivated(true);
-            user.setActivationKey(null);
-            this.clearUserCaches(user);
-            LOG.debug("Activated user: {}", user);
-            return user;
-        });
+        this.sessionRepository = sessionRepository;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     public Optional<User> completePasswordReset(String newPassword, String key) {
@@ -75,6 +72,7 @@ public class UserService {
                 user.setResetKey(null);
                 user.setResetDate(null);
                 this.clearUserCaches(user);
+                this.revokeAllSessions(user);
                 return user;
             });
     }
@@ -89,54 +87,6 @@ public class UserService {
                 this.clearUserCaches(user);
                 return user;
             });
-    }
-
-    public User registerUser(AdminUserDTO userDTO, String password) {
-        userRepository.findOneByLogin(userDTO.getLogin().toLowerCase()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new UsernameAlreadyUsedException();
-            }
-        });
-        userRepository.findOneByEmailIgnoreCase(userDTO.getEmail()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new EmailAlreadyUsedException();
-            }
-        });
-        User newUser = new User();
-        String encryptedPassword = passwordEncoder.encode(password);
-        newUser.setLogin(userDTO.getLogin().toLowerCase());
-        // new user gets initially a generated password
-        newUser.setPassword(encryptedPassword);
-        newUser.setFirstName(userDTO.getFirstName());
-        newUser.setLastName(userDTO.getLastName());
-        if (userDTO.getEmail() != null) {
-            newUser.setEmail(userDTO.getEmail().toLowerCase());
-        }
-        newUser.setImageUrl(userDTO.getImageUrl());
-        newUser.setLangKey(userDTO.getLangKey());
-        // new user is not active
-        newUser.setActivated(false);
-        // new user gets registration key
-        newUser.setActivationKey(RandomUtil.generateActivationKey());
-        Set<Authority> authorities = new HashSet<>();
-        authorityRepository.findById(AuthoritiesConstants.BIDDER).ifPresent(authorities::add);
-        newUser.setAuthorities(authorities);
-        userRepository.save(newUser);
-        this.clearUserCaches(newUser);
-        LOG.debug("Created Information for User: {}", newUser);
-        return newUser;
-    }
-
-    private boolean removeNonActivatedUser(User existingUser) {
-        if (existingUser.isActivated()) {
-            return false;
-        }
-        userRepository.delete(existingUser);
-        userRepository.flush();
-        this.clearUserCaches(existingUser);
-        return true;
     }
 
     public User createUser(AdminUserDTO userDTO) {
@@ -258,6 +208,7 @@ public class UserService {
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
                 this.clearUserCaches(user);
+                this.revokeAllSessions(user);
                 LOG.debug("Changed password for User: {}", user);
             });
     }
@@ -305,6 +256,15 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<String> getAuthorities() {
         return authorityRepository.findAll().stream().map(Authority::getName).toList();
+    }
+
+    /** Đổi/đặt lại mật khẩu: xóa mọi phiên đăng nhập và vô hiệu hóa access token đã cấp của người dùng. */
+    private void revokeAllSessions(User user) {
+        if (user.getId() == null) {
+            return;
+        }
+        sessionRepository.deleteByUserId(user.getId());
+        tokenRevocationService.revokeAllTokens(user.getId());
     }
 
     private void clearUserCaches(User user) {

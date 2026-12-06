@@ -141,17 +141,15 @@ class SimilarAuctionServiceTest {
             });
 
         // Vector giả 3 chiều (đã chuẩn hóa): [đồng hồ, cổ điển, trang sức/trang trí].
-        lenient()
-            .when(embeddingRepository.findAll())
-            .thenReturn(
-                List.of(
-                    emb(SRC, 1f, 0f, 0f),
-                    emb(SUBMARINER, 0.9f, 0.43589f, 0f),
-                    emb(LONGINES, 0.8f, 0.6f, 0f),
-                    emb(RING, 0.5f, 0f, 0.86603f),
-                    emb(VASE, 0f, 0.2f, 0.9798f)
-                )
-            );
+        stubEmbeddings(
+            List.of(
+                emb(SRC, 1f, 0f, 0f),
+                emb(SUBMARINER, 0.9f, 0.43589f, 0f),
+                emb(LONGINES, 0.8f, 0.6f, 0f),
+                emb(RING, 0.5f, 0f, 0.86603f),
+                emb(VASE, 0f, 0.2f, 0.9798f)
+            )
+        );
     }
 
     @Test
@@ -184,7 +182,7 @@ class SimilarAuctionServiceTest {
 
     @Test
     void candidatesWithoutVectorAreSkipped() {
-        when(embeddingRepository.findAll()).thenReturn(List.of(emb(SRC, 1f, 0f, 0f), emb(LONGINES, 0.8f, 0.6f, 0f)));
+        stubEmbeddings(List.of(emb(SRC, 1f, 0f, 0f), emb(LONGINES, 0.8f, 0.6f, 0f)));
 
         assertThat(service.getSimilar(SRC, null))
             .extracting(c -> c.get("auctionId"))
@@ -192,8 +190,45 @@ class SimilarAuctionServiceTest {
     }
 
     @Test
-    void reloadKeepsOnlyLatestModel() {
-        when(embeddingRepository.findAll()).thenReturn(
+    void reloadKeepsOldModelWhileNewModelCoversFewerRows() {
+        // Đang chuyển mô hình dở dang: mô hình mới (cập nhật gần nhất) mới có 1 dòng, mô hình cũ còn 2 dòng → giữ mô hình cũ.
+        stubEmbeddings(
+            List.of(
+                new ProductEmbedding(SRC + 100, "old-model", "h", new float[] { 1f, 0f, 0f }, NOW.minus(Duration.ofDays(1))),
+                new ProductEmbedding(LONGINES + 100, "old-model", "h", new float[] { 0.8f, 0.6f, 0f }, NOW.minus(Duration.ofDays(1))),
+                new ProductEmbedding(SUBMARINER + 100, "new-model", "h", new float[] { 1f, 0f, 0f }, NOW)
+            )
+        );
+
+        service.reload();
+
+        assertThat(service.cachedVectorCount()).isEqualTo(2);
+        verify(embeddingRepository).findByModel("old-model");
+    }
+
+    @Test
+    void reloadDropsInvalidVectorsAndNormalizes() {
+        stubEmbeddings(
+            List.of(
+                emb(SRC, 2f, 0f, 0f), // chưa chuẩn hóa → được chuẩn hóa
+                emb(LONGINES, 0.8f, 0.6f, 0f),
+                emb(SUBMARINER, Float.NaN, 0f, 0f), // NaN
+                emb(RING, 0f, 0f), // sai số chiều
+                emb(VASE, 0f, 0f, 0f) // độ dài 0
+            )
+        );
+
+        service.reload();
+
+        assertThat(service.cachedVectorCount()).isEqualTo(2);
+        assertThat(service.getSimilar(SRC, null))
+            .extracting(c -> c.get("auctionId"))
+            .containsExactly(LONGINES);
+    }
+
+    @Test
+    void reloadKeepsModelWithMostVectors() {
+        stubEmbeddings(
             List.of(
                 new ProductEmbedding(SRC + 100, "new-model", "h", new float[] { 1f, 0f, 0f }, NOW),
                 new ProductEmbedding(LONGINES + 100, "new-model", "h", new float[] { 0.8f, 0.6f, 0f }, NOW),
@@ -228,7 +263,7 @@ class SimilarAuctionServiceTest {
 
     @Test
     void fallsBackWhenSourceHasNoVector() {
-        when(embeddingRepository.findAll()).thenReturn(List.of(emb(LONGINES, 0.8f, 0.6f, 0f)));
+        stubEmbeddings(List.of(emb(LONGINES, 0.8f, 0.6f, 0f)));
         stubHot(CAT_WATCH, List.of(hot(SUBMARINER, 0.9)));
 
         List<Map<String, Object>> result = service.getSimilar(SRC, null);
@@ -255,7 +290,7 @@ class SimilarAuctionServiceTest {
         add(CLONE1, CAT_WATCH, "Đồng hồ Rolex Submariner 2", "Rolex", "Đồng hồ lặn");
         add(CLONE2, CAT_WATCH, "Đồng hồ Rolex Submariner 3", "Rolex", "Đồng hồ lặn");
         add(TISSOT, CAT_WATCH, "Đồng hồ Tissot PRX", "Tissot", "Đồng hồ thép");
-        when(embeddingRepository.findAll()).thenReturn(
+        stubEmbeddings(
             List.of(
                 emb(SRC, 1f, 0f, 0f),
                 emb(SUBMARINER, 0.9f, 0.43589f, 0f),
@@ -319,6 +354,40 @@ class SimilarAuctionServiceTest {
         a.setStatus("ACTIVE");
         a.setEndAt(NOW.plus(Duration.ofHours(2)));
         auctions.put(auctionId, a);
+    }
+
+    /** Giả lập bảng product_embedding: findAllStates (đếm theo mô hình) + findByModel. */
+    private void stubEmbeddings(List<ProductEmbedding> rows) {
+        lenient()
+            .when(embeddingRepository.findAllStates())
+            .thenAnswer(inv -> rows.stream().map(SimilarAuctionServiceTest::state).toList());
+        lenient()
+            .when(embeddingRepository.findByModel(anyString()))
+            .thenAnswer(inv ->
+                rows
+                    .stream()
+                    .filter(e -> e.getModel().equals(inv.getArgument(0)))
+                    .toList()
+            );
+    }
+
+    private static ProductEmbeddingRepository.EmbeddingStateProjection state(ProductEmbedding e) {
+        return new ProductEmbeddingRepository.EmbeddingStateProjection() {
+            @Override
+            public Long getProductId() {
+                return e.getProductId();
+            }
+
+            @Override
+            public String getModel() {
+                return e.getModel();
+            }
+
+            @Override
+            public String getSourceHash() {
+                return e.getSourceHash();
+            }
+        };
     }
 
     private static ProductEmbedding emb(long auctionId, float... vector) {
