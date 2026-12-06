@@ -48,6 +48,7 @@ public class OrderPaymentService {
     private final ShipmentRepository shipmentRepository;
     private final Map<String, PaymentGateway> gateways;
     private final String mailUsername;
+    private final OtpAttemptGuard otpAttemptGuard;
 
     public OrderPaymentService(
         AuctionOrderRepository orderRepository,
@@ -66,7 +67,8 @@ public class OrderPaymentService {
         MailService mailService,
         ShipmentRepository shipmentRepository,
         List<PaymentGateway> gatewayList,
-        @Value("${spring.mail.username:}") String mailUsername
+        @Value("${spring.mail.username:}") String mailUsername,
+        OtpAttemptGuard otpAttemptGuard
     ) {
         this.orderRepository = orderRepository;
         this.auctionRepository = auctionRepository;
@@ -83,10 +85,12 @@ public class OrderPaymentService {
         this.otpVerificationRepository = otpVerificationRepository;
         this.mailService = mailService;
         this.shipmentRepository = shipmentRepository;
-        this.gateways = gatewayList == null
-            ? Map.of()
-            : gatewayList.stream().collect(Collectors.toMap(PaymentGateway::code, g -> g, (a, b) -> a, LinkedHashMap::new));
+        this.gateways =
+            gatewayList == null
+                ? Map.of()
+                : gatewayList.stream().collect(Collectors.toMap(PaymentGateway::code, g -> g, (a, b) -> a, LinkedHashMap::new));
         this.mailUsername = mailUsername;
+        this.otpAttemptGuard = otpAttemptGuard;
     }
 
     @Transactional(readOnly = true)
@@ -136,19 +140,14 @@ public class OrderPaymentService {
         OrderContext ctx = loadAndVerifyWinnerOrder(orderId, bidder.getId());
         validateOrderPayable(orderId, ctx);
 
-        String method = req == null || StringUtils.isBlank(req.getPaymentMethod())
-            ? "WALLET"
-            : req.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
+        String method =
+            req == null || StringUtils.isBlank(req.getPaymentMethod()) ? "WALLET" : req.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
         if ("WALLET".equals(method)) {
             Wallet wallet = walletRepository
                 .findByUserId(bidder.getId())
                 .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
             if (wallet.getCoinBalance().compareTo(ctx.payableAmount) < 0) {
-                throw new BadRequestServiceException(
-                    "Số dư ví không đủ để thanh toán đơn hàng",
-                    ENTITY_NAME,
-                    "insufficientbalance"
-                );
+                throw new BadRequestServiceException("Số dư ví không đủ để thanh toán đơn hàng", ENTITY_NAME, "insufficientbalance");
             }
         }
 
@@ -157,6 +156,7 @@ public class OrderPaymentService {
             throw new BadRequestServiceException("Tài khoản chưa có email để nhận mã OTP", ENTITY_NAME, "emailmissing");
         }
 
+        otpAttemptGuard.checkSendAllowed(email, OTP_TYPE_PREFIX + orderId);
         String otpCode = String.valueOf(100000 + RANDOM.nextInt(900000));
         OtpVerification otp = new OtpVerification();
         otp.setEmail(email);
@@ -207,9 +207,8 @@ public class OrderPaymentService {
             );
         }
 
-        String method = req == null || StringUtils.isBlank(req.getPaymentMethod())
-            ? "WALLET"
-            : req.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
+        String method =
+            req == null || StringUtils.isBlank(req.getPaymentMethod()) ? "WALLET" : req.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
 
         if ("SEPAY".equals(method)) {
             PaymentGateway sepay = gateways.get("SEPAY");
@@ -240,6 +239,17 @@ public class OrderPaymentService {
         if (!"WALLET".equals(method) && !"SANDBOX".equals(method)) {
             throw new BadRequestServiceException("Phương thức thanh toán không hợp lệ", ENTITY_NAME, "invalidpaymentmethod");
         }
+        if ("SANDBOX".equals(method)) {
+            // SANDBOX không trừ tiền thật: chỉ cho phép khi cổng giả lập được bật (môi trường dev).
+            PaymentGateway sandbox = gateways.get("SANDBOX");
+            if (sandbox == null || !sandbox.isEnabled()) {
+                throw new BadRequestServiceException(
+                    "Cổng thanh toán Sandbox chưa được kích hoạt, vui lòng thanh toán bằng Ví nội bộ",
+                    ENTITY_NAME,
+                    "gatewaydisabled"
+                );
+            }
+        }
 
         verifyPaymentOtp(bidder, orderId, req != null ? req.getOtpCode() : null);
 
@@ -251,11 +261,7 @@ public class OrderPaymentService {
                 .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
 
             if (wallet.getCoinBalance().compareTo(ctx.payableAmount) < 0) {
-                throw new BadRequestServiceException(
-                    "Số dư ví không đủ để thanh toán đơn hàng",
-                    ENTITY_NAME,
-                    "insufficientbalance"
-                );
+                throw new BadRequestServiceException("Số dư ví không đủ để thanh toán đơn hàng", ENTITY_NAME, "insufficientbalance");
             }
             wallet.setCoinBalance(wallet.getCoinBalance().subtract(ctx.payableAmount));
             walletRepository.save(wallet);
@@ -487,8 +493,12 @@ public class OrderPaymentService {
             .findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(bidder.getEmail(), OTP_TYPE_PREFIX + orderId)
             .orElseThrow(() -> new BadRequestServiceException("Mã OTP không tồn tại hoặc đã hết hạn", ENTITY_NAME, "otpinvalid"));
 
-        if (otp.getExpiresAt().isBefore(Instant.now()) || !otp.getOtpCode().equals(otpCode.trim())) {
+        otpAttemptGuard.assertNotLocked(otp.getId());
+        if (otp.getExpiresAt().isBefore(Instant.now())) {
             throw new BadRequestServiceException("Mã OTP không đúng hoặc đã hết hạn", ENTITY_NAME, "otpinvalid");
+        }
+        if (!otp.getOtpCode().equals(otpCode.trim())) {
+            throw otpAttemptGuard.recordFailure(otp.getId());
         }
         otp.setUsed(true);
         otpVerificationRepository.save(otp);
@@ -538,9 +548,7 @@ public class OrderPaymentService {
             .findById(auction.getId())
             .orElseThrow(() -> new BadRequestServiceException("Phiên đấu giá chưa có kết quả thắng", ENTITY_NAME, "resultnotfound"));
 
-        Bid winningBid = result.getWinningBidId() != null
-            ? bidRepository.findById(result.getWinningBidId()).orElse(null)
-            : null;
+        Bid winningBid = result.getWinningBidId() != null ? bidRepository.findById(result.getWinningBidId()).orElse(null) : null;
         if (winningBid == null || !bidderId.equals(winningBid.getBidderId())) {
             throw new AccessDeniedException("Bạn không phải người thắng đấu giá của đơn hàng này");
         }
@@ -555,17 +563,22 @@ public class OrderPaymentService {
 
         Product product = productRepository.findById(auction.getProductId()).orElse(null);
         String productTitle = product != null ? ProductInfoFormat.parse(product.getProductInformation()).name() : null;
-        String imageUrl = product != null
-            ? productImageRepository
-                  .findByProductIdOrderByIdAsc(product.getId())
-                  .stream()
-                  .findFirst()
-                  .map(ProductImage::getImageUrl)
-                  .orElse(null)
-            : null;
-        String sellerName = product != null
-            ? userRepository.findById(product.getSellerId()).map(u -> StringUtils.defaultIfBlank(u.getFullName(), u.getLogin())).orElse(null)
-            : null;
+        String imageUrl =
+            product != null
+                ? productImageRepository
+                      .findByProductIdOrderByIdAsc(product.getId())
+                      .stream()
+                      .findFirst()
+                      .map(ProductImage::getImageUrl)
+                      .orElse(null)
+                : null;
+        String sellerName =
+            product != null
+                ? userRepository
+                      .findById(product.getSellerId())
+                      .map(u -> StringUtils.defaultIfBlank(u.getFullName(), u.getLogin()))
+                      .orElse(null)
+                : null;
 
         return new OrderContext(
             order,

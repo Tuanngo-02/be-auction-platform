@@ -91,7 +91,8 @@ class OrderPaymentServiceTest {
             mailService,
             shipmentRepository,
             List.of(),
-            ""
+            "",
+            mock(OtpAttemptGuard.class)
         );
         User winner = new User();
         winner.setId(4L);
@@ -149,8 +150,12 @@ class OrderPaymentServiceTest {
         when(bidRepository.findById(100L)).thenReturn(Optional.of(winBid));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(2L, 4L)).thenReturn(Optional.of(deposit));
         when(paymentRepository.findByOrderIdOrderByCreatedAtDescIdDesc(45L)).thenReturn(List.of());
-        when(otpVerificationRepository.findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc("bidder@auctionhub.vn", "ORDER_PAYMENT_45"))
-            .thenReturn(Optional.of(otp));
+        when(
+            otpVerificationRepository.findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(
+                "bidder@auctionhub.vn",
+                "ORDER_PAYMENT_45"
+            )
+        ).thenReturn(Optional.of(otp));
         when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.of(wallet));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
             Payment p = inv.getArgument(0);
@@ -210,8 +215,12 @@ class OrderPaymentServiceTest {
         when(bidRepository.findById(100L)).thenReturn(Optional.of(winBid));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(2L, 4L)).thenReturn(Optional.empty());
         when(paymentRepository.findByOrderIdOrderByCreatedAtDescIdDesc(45L)).thenReturn(List.of());
-        when(otpVerificationRepository.findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc("bidder@auctionhub.vn", "ORDER_PAYMENT_45"))
-            .thenReturn(Optional.of(otp));
+        when(
+            otpVerificationRepository.findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(
+                "bidder@auctionhub.vn",
+                "ORDER_PAYMENT_45"
+            )
+        ).thenReturn(Optional.of(otp));
         when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.of(wallet));
 
         PayWinningAuctionRequestDTO req = new PayWinningAuctionRequestDTO();

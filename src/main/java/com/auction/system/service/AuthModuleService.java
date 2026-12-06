@@ -58,6 +58,7 @@ public class AuthModuleService {
     private final AuthenticationManagerBuilder authenticationManagerBuilder;
     private final MailService mailService;
     private final CacheManager cacheManager;
+    private final OtpAttemptGuard otpAttemptGuard;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -77,7 +78,8 @@ public class AuthModuleService {
         JwtEncoder jwtEncoder,
         AuthenticationManagerBuilder authenticationManagerBuilder,
         MailService mailService,
-        CacheManager cacheManager
+        CacheManager cacheManager,
+        OtpAttemptGuard otpAttemptGuard
     ) {
         this.userRepository = userRepository;
         this.authorityRepository = authorityRepository;
@@ -88,6 +90,7 @@ public class AuthModuleService {
         this.authenticationManagerBuilder = authenticationManagerBuilder;
         this.mailService = mailService;
         this.cacheManager = cacheManager;
+        this.otpAttemptGuard = otpAttemptGuard;
     }
 
     public Map<String, Object> register(RegisterRequestDTO req) {
@@ -160,9 +163,7 @@ public class AuthModuleService {
             .findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(email, "REGISTER_EMAIL")
             .orElseThrow(() -> new BadRequestServiceException("Mã OTP không tồn tại hoặc đã hết hạn", ENTITY_NAME, "otpinvalid"));
 
-        if (otp.getExpiresAt().isBefore(Instant.now()) || !otp.getOtpCode().equals(req.getOtpCode().trim())) {
-            throw new BadRequestServiceException("Mã OTP không đúng hoặc đã hết hạn", ENTITY_NAME, "otpinvalid");
-        }
+        checkOtpCode(otp, req.getOtpCode());
 
         otp.setUsed(true);
         otpRepository.save(otp);
@@ -193,6 +194,7 @@ public class AuthModuleService {
             throw new BadRequestServiceException("Email đã được xác minh trước đó", ENTITY_NAME, "alreadyverified");
         }
 
+        otpAttemptGuard.checkSendAllowed(user.getEmail(), "REGISTER_EMAIL");
         String otpCode = generateOtp();
         OtpVerification otp = new OtpVerification();
         otp.setEmail(user.getEmail());
@@ -206,10 +208,10 @@ public class AuthModuleService {
             user.getEmail(),
             "[AuctionHub] Mã OTP xác thực đăng ký tài khoản",
             "Xin chào " +
-            (user.getFullName() != null ? user.getFullName() : user.getLogin()) +
-            ",\n\nMã OTP xác thực email của bạn là: " +
-            otpCode +
-            "\nMã có hiệu lực trong 5 phút."
+                (user.getFullName() != null ? user.getFullName() : user.getLogin()) +
+                ",\n\nMã OTP xác thực email của bạn là: " +
+                otpCode +
+                "\nMã có hiệu lực trong 5 phút."
         );
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -281,7 +283,11 @@ public class AuthModuleService {
             .findById(session.getUserId())
             .orElseThrow(() -> new BadRequestServiceException("User không tồn tại", ENTITY_NAME, "usernotfound"));
 
-        if (!user.isActivated() || "LOCKED".equalsIgnoreCase(user.getAccountStatus()) || "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())) {
+        if (
+            !user.isActivated() ||
+            "LOCKED".equalsIgnoreCase(user.getAccountStatus()) ||
+            "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())
+        ) {
             throw new BadRequestServiceException("Tài khoản đã bị khóa hoặc chưa kích hoạt", ENTITY_NAME, "accountinactive");
         }
 
@@ -301,15 +307,13 @@ public class AuthModuleService {
 
     public void logout(String refreshToken) {
         if (refreshToken != null && !refreshToken.isBlank()) {
-            sessionRepository
-                .findByRefreshToken(refreshToken)
-                .ifPresent(session -> {
-                    entityManager
-                        .createNativeQuery("INSERT INTO audit_log (actor_id, action, action_time) VALUES (:uid, 'LOGOUT', CURRENT_TIMESTAMP)")
-                        .setParameter("uid", session.getUserId())
-                        .executeUpdate();
-                    sessionRepository.delete(session);
-                });
+            sessionRepository.findByRefreshToken(refreshToken).ifPresent(session -> {
+                entityManager
+                    .createNativeQuery("INSERT INTO audit_log (actor_id, action, action_time) VALUES (:uid, 'LOGOUT', CURRENT_TIMESTAMP)")
+                    .setParameter("uid", session.getUserId())
+                    .executeUpdate();
+                sessionRepository.delete(session);
+            });
         }
     }
 
@@ -322,6 +326,7 @@ public class AuthModuleService {
             .findOneByEmailIgnoreCase(normalizedEmail)
             .orElseThrow(() -> new BadRequestServiceException("Email chưa được đăng ký", ENTITY_NAME, "emailnotfound"));
 
+        otpAttemptGuard.checkSendAllowed(normalizedEmail, "FORGOT_PASSWORD");
         String otpCode = generateOtp();
         OtpVerification otp = new OtpVerification();
         otp.setEmail(normalizedEmail);
@@ -349,9 +354,7 @@ public class AuthModuleService {
             .findTopByEmailIgnoreCaseAndOtpTypeAndUsedFalseOrderByCreatedAtDesc(email, "FORGOT_PASSWORD")
             .orElseThrow(() -> new BadRequestServiceException("Mã OTP không tồn tại", ENTITY_NAME, "otpinvalid"));
 
-        if (otp.getExpiresAt().isBefore(Instant.now()) || !otp.getOtpCode().equals(req.getOtpCode().trim())) {
-            throw new BadRequestServiceException("Mã OTP không đúng hoặc đã hết hạn", ENTITY_NAME, "otpinvalid");
-        }
+        checkOtpCode(otp, req.getOtpCode());
 
         String resetToken = "rst_" + UUID.randomUUID().toString().replace("-", "");
         otp.setResetToken(resetToken);
@@ -423,6 +426,16 @@ public class AuthModuleService {
             return;
         }
         mailService.sendEmail(to, subject, content, false, false);
+    }
+
+    private void checkOtpCode(OtpVerification otp, String submittedCode) {
+        otpAttemptGuard.assertNotLocked(otp.getId());
+        if (otp.getExpiresAt().isBefore(Instant.now())) {
+            throw new BadRequestServiceException("Mã OTP không đúng hoặc đã hết hạn", ENTITY_NAME, "otpinvalid");
+        }
+        if (submittedCode == null || !otp.getOtpCode().equals(submittedCode.trim())) {
+            throw otpAttemptGuard.recordFailure(otp.getId());
+        }
     }
 
     private String generateOtp() {

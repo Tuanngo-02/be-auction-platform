@@ -70,6 +70,11 @@ sepay:
   # Chu kỳ kéo giao dịch qua SePay API v2 (cần SEPAY_API_TOKEN trong .env)
   poll-interval-ms: 10000
 
+# Cổng Sandbox: nạp ví / thanh toán đơn KHÔNG thu tiền thật -> chỉ bật ở dev (mặc định false ở mọi profile khác)
+payment:
+  sandbox:
+    enabled: true
+
 server:
   port: 8081
   # make sure requests the proxy uri instead of the server one
