@@ -115,3 +115,12 @@ jhipster:
 # ===================================================================
 
 # application:
+
+# ===================================================================
+# Cổng thanh toán Sandbox (giả lập): nạp ví / thanh toán đơn KHÔNG thu tiền thật.
+# Đang BẬT ở prod để demo. Muốn TẮT: đặt PAYMENT_SANDBOX_ENABLED=false trong .env
+# (hoặc sửa giá trị mặc định true -> false ngay dưới đây), rồi khởi động lại BE.
+# ===================================================================
+payment:
+  sandbox:
+    enabled: ${PAYMENT_SANDBOX_ENABLED:true}

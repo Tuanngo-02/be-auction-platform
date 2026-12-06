@@ -23,6 +23,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class BiddingServiceTest {
@@ -94,7 +96,8 @@ class BiddingServiceTest {
             paymentRepository,
             productImageRepository,
             redissonClient,
-            messagingTemplate
+            messagingTemplate,
+            new TransactionTemplate(mock(PlatformTransactionManager.class))
         );
     }
 
@@ -145,9 +148,9 @@ class BiddingServiceTest {
 
         when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
         when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
-        when(rLock.tryLock(5, 10, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.tryLock(5, -1, TimeUnit.SECONDS)).thenReturn(true);
         when(rLock.isHeldByCurrentThread()).thenReturn(true);
-        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+        when(auctionRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(auction));
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
         when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));
@@ -222,9 +225,9 @@ class BiddingServiceTest {
 
         when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
         when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
-        when(rLock.tryLock(5, 10, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.tryLock(5, -1, TimeUnit.SECONDS)).thenReturn(true);
         when(rLock.isHeldByCurrentThread()).thenReturn(true);
-        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+        when(auctionRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(auction));
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
         when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
         when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.of(deposit));

@@ -16,9 +16,11 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional
@@ -42,6 +44,7 @@ public class BiddingService {
     private final ProductImageRepository productImageRepository;
     private final RedissonClient redissonClient;
     private final SimpMessagingTemplate messagingTemplate;
+    private final TransactionTemplate transactionTemplate;
 
     public BiddingService(
         AuctionRepository auctionRepository,
@@ -58,7 +61,8 @@ public class BiddingService {
         PaymentRepository paymentRepository,
         ProductImageRepository productImageRepository,
         RedissonClient redissonClient,
-        SimpMessagingTemplate messagingTemplate
+        SimpMessagingTemplate messagingTemplate,
+        TransactionTemplate transactionTemplate
     ) {
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
@@ -75,6 +79,7 @@ public class BiddingService {
         this.productImageRepository = productImageRepository;
         this.redissonClient = redissonClient;
         this.messagingTemplate = messagingTemplate;
+        this.transactionTemplate = transactionTemplate;
     }
 
     public Map<String, Object> registerForAuction(Long auctionId) {
@@ -150,7 +155,9 @@ public class BiddingService {
 
         AuctionParticipation participation = participationRepository
             .findByAuctionIdAndBidderId(auctionId, bidder.getId())
-            .orElseThrow(() -> new BadRequestServiceException("Vui lòng đăng ký tham gia phiên trước khi đặt cọc", ENTITY_NAME, "notregistered"));
+            .orElseThrow(() ->
+                new BadRequestServiceException("Vui lòng đăng ký tham gia phiên trước khi đặt cọc", ENTITY_NAME, "notregistered")
+            );
 
         if ("CANCELLED".equalsIgnoreCase(participation.getEligibilityStatus())) {
             throw new BadRequestServiceException("Đăng ký tham gia đã bị hủy", ENTITY_NAME, "registrationcancelled");
@@ -265,11 +272,15 @@ public class BiddingService {
     @Transactional(readOnly = true)
     public Map<String, Object> getMyBidHistory(Long auctionId) {
         User bidder = getCurrentUser();
-        List<Bid> bids = auctionId != null
-            ? bidRepository.findByAuctionIdAndBidderIdOrderByPlacedAtDescIdDesc(auctionId, bidder.getId())
-            : bidRepository.findByBidderIdOrderByPlacedAtDescIdDesc(bidder.getId());
+        List<Bid> bids =
+            auctionId != null
+                ? bidRepository.findByAuctionIdAndBidderIdOrderByPlacedAtDescIdDesc(auctionId, bidder.getId())
+                : bidRepository.findByBidderIdOrderByPlacedAtDescIdDesc(bidder.getId());
 
-        List<Map<String, Object>> items = bids.stream().map(b -> toBidItem(b, true)).toList();
+        List<Map<String, Object>> items = bids
+            .stream()
+            .map(b -> toBidItem(b, true))
+            .toList();
         return Map.of("items", items);
     }
 
@@ -321,17 +332,22 @@ public class BiddingService {
             Auction auction = auctionRepository.findById(auctionId).orElse(null);
             Product product = auction != null ? productRepository.findById(auction.getProductId()).orElse(null) : null;
             String productTitle = product != null ? ProductInfoFormat.parse(product.getProductInformation()).name() : null;
-            String imageUrl = product != null
-                ? productImageRepository
-                      .findByProductIdOrderByIdAsc(product.getId())
-                      .stream()
-                      .findFirst()
-                      .map(ProductImage::getImageUrl)
-                      .orElse(null)
-                : null;
-            String sellerName = product != null
-                ? userRepository.findById(product.getSellerId()).map(u -> org.apache.commons.lang3.StringUtils.defaultIfBlank(u.getFullName(), u.getLogin())).orElse(null)
-                : null;
+            String imageUrl =
+                product != null
+                    ? productImageRepository
+                          .findByProductIdOrderByIdAsc(product.getId())
+                          .stream()
+                          .findFirst()
+                          .map(ProductImage::getImageUrl)
+                          .orElse(null)
+                    : null;
+            String sellerName =
+                product != null
+                    ? userRepository
+                          .findById(product.getSellerId())
+                          .map(u -> org.apache.commons.lang3.StringUtils.defaultIfBlank(u.getFullName(), u.getLogin()))
+                          .orElse(null)
+                    : null;
 
             BigDecimal lockedDeposit = depositRepository
                 .findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId())
@@ -348,22 +364,31 @@ public class BiddingService {
                 List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtDescIdDesc(order.getId());
                 if (!payments.isEmpty()) {
                     String rawPay = payments.get(0).getPaymentStatus();
-                    paymentStatus = ("PAID".equalsIgnoreCase(rawPay) || "COMPLETED".equalsIgnoreCase(rawPay) || "SUCCESS".equalsIgnoreCase(rawPay))
-                        ? "PAID"
-                        : "UNPAID";
+                    paymentStatus =
+                        "PAID".equalsIgnoreCase(rawPay) || "COMPLETED".equalsIgnoreCase(rawPay) || "SUCCESS".equalsIgnoreCase(rawPay)
+                            ? "PAID"
+                            : "UNPAID";
                 } else {
                     paymentStatus = "UNPAID";
                 }
                 String rawOrder = order.getOrderStatus();
                 if ("PENDING_PAYMENT".equalsIgnoreCase(rawOrder) || "UNPAID".equalsIgnoreCase(rawOrder)) {
                     orderStatus = "PAID".equals(paymentStatus) ? "AWAITTING DELIVERY" : "UNPAID";
-                } else if ("WAITING_DELIVERY".equalsIgnoreCase(rawOrder) || "AWAITTING_DELIVERY".equalsIgnoreCase(rawOrder) || "PAID".equalsIgnoreCase(rawOrder)) {
+                } else if (
+                    "WAITING_DELIVERY".equalsIgnoreCase(rawOrder) ||
+                    "AWAITTING_DELIVERY".equalsIgnoreCase(rawOrder) ||
+                    "PAID".equalsIgnoreCase(rawOrder)
+                ) {
                     orderStatus = "AWAITTING DELIVERY";
-                } else if ("SHIPPING".equalsIgnoreCase(rawOrder) || "SHIPPED".equalsIgnoreCase(rawOrder) || "DELIVERY".equalsIgnoreCase(rawOrder)) {
+                } else if (
+                    "SHIPPING".equalsIgnoreCase(rawOrder) || "SHIPPED".equalsIgnoreCase(rawOrder) || "DELIVERY".equalsIgnoreCase(rawOrder)
+                ) {
                     orderStatus = "DELIVERY";
                 } else if ("DELIVERED".equalsIgnoreCase(rawOrder) || "COMPLETED".equalsIgnoreCase(rawOrder)) {
                     orderStatus = "COMPLETED";
-                } else if ("CANCELLED".equalsIgnoreCase(rawOrder) || "REFUNDED".equalsIgnoreCase(rawOrder) || "REFUND".equalsIgnoreCase(rawOrder)) {
+                } else if (
+                    "CANCELLED".equalsIgnoreCase(rawOrder) || "REFUNDED".equalsIgnoreCase(rawOrder) || "REFUND".equalsIgnoreCase(rawOrder)
+                ) {
                     orderStatus = "REFUND";
                 } else {
                     orderStatus = rawOrder;
@@ -389,6 +414,12 @@ public class BiddingService {
         return response;
     }
 
+    /**
+     * Đặt giá realtime. Thứ tự bắt buộc: lấy khóa Redis -> chạy + COMMIT giao dịch -> nhả khóa.
+     * Không được bọc cả hàm trong @Transactional: khi đó khóa được nhả trước lúc commit, lượt đặt giá kế tiếp
+     * đọc giá cao nhất cũ và hai lượt cùng mức giá đều được chấp nhận.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void placeBidRealtime(Long auctionId, Principal principal, PlaceBidMessageDTO payload) {
         if (principal == null) {
             return;
@@ -403,122 +434,13 @@ public class BiddingService {
         RLock lock = redissonClient.getLock("lock:auction:" + auctionId);
         boolean locked = false;
         try {
-            locked = lock.tryLock(5, 10, TimeUnit.SECONDS);
+            locked = lock.tryLock(5, -1, TimeUnit.SECONDS);
             if (!locked) {
                 sendBidError(username, auctionId, "LOCK_TIMEOUT", "Hệ thống đang bận, vui lòng thử lại");
                 return;
             }
 
-            Auction auction = auctionRepository.findById(auctionId).orElse(null);
-            Instant now = Instant.now();
-            if (auction == null || !"ACTIVE".equalsIgnoreCase(auction.getStatus()) || (auction.getEndAt() != null && auction.getEndAt().isBefore(now))) {
-                sendBidError(username, auctionId, "AUCTION_NOT_ACTIVE", "Phiên đấu giá không còn hoạt động");
-                return;
-            }
-
-            Product product = productRepository.findById(auction.getProductId()).orElse(null);
-            if (product != null && bidder.getId().equals(product.getSellerId())) {
-                sendBidError(username, auctionId, "SELLER_CANNOT_BID", "Người bán không thể tự đặt giá vào phiên của mình");
-                return;
-            }
-
-            Optional<AuctionParticipation> participation = participationRepository.findByAuctionIdAndBidderId(auctionId, bidder.getId());
-            Optional<Deposit> deposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
-            if (
-                participation.isEmpty() ||
-                !"ELIGIBLE".equalsIgnoreCase(participation.get().getEligibilityStatus()) ||
-                deposit.isEmpty() ||
-                !"LOCKED".equalsIgnoreCase(deposit.get().getStatus())
-            ) {
-                sendBidError(username, auctionId, "DEPOSIT_REQUIRED", "Bạn cần đăng ký và khóa tiền cọc trước khi đặt giá");
-                return;
-            }
-
-            Optional<Bid> previousTopBid = bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(auctionId, "VALID");
-            BigDecimal minRequired = previousTopBid
-                .map(b -> b.getBidAmount().add(auction.getBidIncrement()))
-                .orElse(auction.getStartingPrice());
-
-            if (payload == null || payload.getBidAmount() == null || payload.getBidAmount().compareTo(minRequired) < 0) {
-                sendBidError(username, auctionId, "INVALID_BID_AMOUNT", "Giá đặt phải lớn hơn hoặc bằng " + minRequired);
-                return;
-            }
-
-            boolean isSameTopBidder = previousTopBid.isPresent() && bidder.getId().equals(previousTopBid.get().getBidderId());
-            BigDecimal amountToDeduct = isSameTopBidder
-                ? payload.getBidAmount().subtract(previousTopBid.get().getBidAmount())
-                : payload.getBidAmount();
-
-            Wallet bidderWallet = walletRepository.findByUserIdForUpdate(bidder.getId()).orElse(null);
-            if (bidderWallet == null || bidderWallet.getCoinBalance().compareTo(amountToDeduct) < 0) {
-                sendBidError(username, auctionId, "INSUFFICIENT_BALANCE", "Số dư khả dụng trong ví không đủ để đặt giá mức này");
-                return;
-            }
-
-            bidderWallet.setCoinBalance(bidderWallet.getCoinBalance().subtract(amountToDeduct));
-            walletRepository.save(bidderWallet);
-
-            WalletTransaction holdTx = new WalletTransaction();
-            holdTx.setWalletId(bidderWallet.getId());
-            holdTx.setDepositId(deposit.get().getId());
-            holdTx.setTransactionType("BID_HOLD");
-            holdTx.setAmount(amountToDeduct);
-            holdTx.setStatus("SUCCESS");
-            holdTx.setCreatedAt(now);
-            walletTransactionRepository.save(holdTx);
-
-            if (previousTopBid.isPresent() && !isSameTopBidder) {
-                Long prevBidderId = previousTopBid.get().getBidderId();
-                BigDecimal prevAmount = previousTopBid.get().getBidAmount();
-                walletRepository
-                    .findByUserIdForUpdate(prevBidderId)
-                    .ifPresent(prevWallet -> {
-                        prevWallet.setCoinBalance(prevWallet.getCoinBalance().add(prevAmount));
-                        walletRepository.save(prevWallet);
-
-                        WalletTransaction refundTx = new WalletTransaction();
-                        refundTx.setWalletId(prevWallet.getId());
-                        refundTx.setTransactionType("BID_REFUND");
-                        refundTx.setAmount(prevAmount);
-                        refundTx.setStatus("SUCCESS");
-                        refundTx.setCreatedAt(now);
-                        walletTransactionRepository.save(refundTx);
-                    });
-            }
-
-            Bid bid = new Bid();
-            bid.setAuctionId(auctionId);
-            bid.setBidderId(bidder.getId());
-            bid.setBidAmount(payload.getBidAmount());
-            bid.setPlacedAt(now);
-            bid.setValidityStatus("VALID");
-            bid = bidRepository.save(bid);
-
-            if (auction.getEndAt() != null && Duration.between(now, auction.getEndAt()).getSeconds() <= AUTO_EXTEND_WINDOW_SECONDS) {
-                Instant newEndAt = now.plusSeconds(AUTO_EXTEND_WINDOW_SECONDS);
-                auction.setEndAt(newEndAt);
-                auctionRepository.save(auction);
-
-                Map<String, Object> extendedEvent = new LinkedHashMap<>();
-                extendedEvent.put("event", "AUCTION_EXTENDED");
-                extendedEvent.put("auctionId", auctionId);
-                extendedEvent.put("newEndAt", newEndAt.toString());
-                extendedEvent.put("reason", "Đặt giá sát giờ kết thúc");
-                sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) extendedEvent));
-            }
-
-            Map<String, Object> newBidEvent = new LinkedHashMap<>();
-            newBidEvent.put("event", "NEW_BID");
-            newBidEvent.put("bidId", bid.getId());
-            newBidEvent.put("auctionId", auctionId);
-            newBidEvent.put("currentPrice", bid.getBidAmount());
-            newBidEvent.put("highestBidderId", bidder.getId());
-            newBidEvent.put("placedAt", bid.getPlacedAt().toString());
-            sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) newBidEvent));
-
-            if (previousTopBid.isPresent() && !bidder.getId().equals(previousTopBid.get().getBidderId())) {
-                notifyOutbidUser(previousTopBid.get().getBidderId(), auctionId, bid.getBidAmount());
-            }
+            transactionTemplate.executeWithoutResult(status -> placeBidInTransaction(auctionId, username, bidder, payload));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             sendBidError(username, auctionId, "INTERRUPTED", "Yêu cầu đặt giá bị gián đoạn");
@@ -526,6 +448,122 @@ public class BiddingService {
             if (locked && lock.isHeldByCurrentThread()) {
                 lock.unlock();
             }
+        }
+    }
+
+    private void placeBidInTransaction(Long auctionId, String username, User bidder, PlaceBidMessageDTO payload) {
+        // Khóa dòng auction trong DB: chặn ghi đè trạng thái do admin tạm dừng/hủy song song (admin cũng dùng FOR UPDATE).
+        Auction auction = auctionRepository.findByIdForUpdate(auctionId).orElse(null);
+        Instant now = Instant.now();
+        if (
+            auction == null ||
+            !"ACTIVE".equalsIgnoreCase(auction.getStatus()) ||
+            (auction.getEndAt() != null && auction.getEndAt().isBefore(now))
+        ) {
+            sendBidError(username, auctionId, "AUCTION_NOT_ACTIVE", "Phiên đấu giá không còn hoạt động");
+            return;
+        }
+
+        Product product = productRepository.findById(auction.getProductId()).orElse(null);
+        if (product != null && bidder.getId().equals(product.getSellerId())) {
+            sendBidError(username, auctionId, "SELLER_CANNOT_BID", "Người bán không thể tự đặt giá vào phiên của mình");
+            return;
+        }
+
+        Optional<AuctionParticipation> participation = participationRepository.findByAuctionIdAndBidderId(auctionId, bidder.getId());
+        Optional<Deposit> deposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
+        if (
+            participation.isEmpty() ||
+            !"ELIGIBLE".equalsIgnoreCase(participation.get().getEligibilityStatus()) ||
+            deposit.isEmpty() ||
+            !"LOCKED".equalsIgnoreCase(deposit.get().getStatus())
+        ) {
+            sendBidError(username, auctionId, "DEPOSIT_REQUIRED", "Bạn cần đăng ký và khóa tiền cọc trước khi đặt giá");
+            return;
+        }
+
+        Optional<Bid> previousTopBid = bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(auctionId, "VALID");
+        BigDecimal minRequired = previousTopBid
+            .map(b -> b.getBidAmount().add(auction.getBidIncrement()))
+            .orElse(auction.getStartingPrice());
+
+        if (payload == null || payload.getBidAmount() == null || payload.getBidAmount().compareTo(minRequired) < 0) {
+            sendBidError(username, auctionId, "INVALID_BID_AMOUNT", "Giá đặt phải lớn hơn hoặc bằng " + minRequired);
+            return;
+        }
+
+        boolean isSameTopBidder = previousTopBid.isPresent() && bidder.getId().equals(previousTopBid.get().getBidderId());
+        BigDecimal amountToDeduct = isSameTopBidder
+            ? payload.getBidAmount().subtract(previousTopBid.get().getBidAmount())
+            : payload.getBidAmount();
+
+        Wallet bidderWallet = walletRepository.findByUserIdForUpdate(bidder.getId()).orElse(null);
+        if (bidderWallet == null || bidderWallet.getCoinBalance().compareTo(amountToDeduct) < 0) {
+            sendBidError(username, auctionId, "INSUFFICIENT_BALANCE", "Số dư khả dụng trong ví không đủ để đặt giá mức này");
+            return;
+        }
+
+        bidderWallet.setCoinBalance(bidderWallet.getCoinBalance().subtract(amountToDeduct));
+        walletRepository.save(bidderWallet);
+
+        WalletTransaction holdTx = new WalletTransaction();
+        holdTx.setWalletId(bidderWallet.getId());
+        holdTx.setDepositId(deposit.get().getId());
+        holdTx.setTransactionType("BID_HOLD");
+        holdTx.setAmount(amountToDeduct);
+        holdTx.setStatus("SUCCESS");
+        holdTx.setCreatedAt(now);
+        walletTransactionRepository.save(holdTx);
+
+        if (previousTopBid.isPresent() && !isSameTopBidder) {
+            Long prevBidderId = previousTopBid.get().getBidderId();
+            BigDecimal prevAmount = previousTopBid.get().getBidAmount();
+            walletRepository.findByUserIdForUpdate(prevBidderId).ifPresent(prevWallet -> {
+                prevWallet.setCoinBalance(prevWallet.getCoinBalance().add(prevAmount));
+                walletRepository.save(prevWallet);
+
+                WalletTransaction refundTx = new WalletTransaction();
+                refundTx.setWalletId(prevWallet.getId());
+                refundTx.setTransactionType("BID_REFUND");
+                refundTx.setAmount(prevAmount);
+                refundTx.setStatus("SUCCESS");
+                refundTx.setCreatedAt(now);
+                walletTransactionRepository.save(refundTx);
+            });
+        }
+
+        Bid bid = new Bid();
+        bid.setAuctionId(auctionId);
+        bid.setBidderId(bidder.getId());
+        bid.setBidAmount(payload.getBidAmount());
+        bid.setPlacedAt(now);
+        bid.setValidityStatus("VALID");
+        bid = bidRepository.save(bid);
+
+        if (auction.getEndAt() != null && Duration.between(now, auction.getEndAt()).getSeconds() <= AUTO_EXTEND_WINDOW_SECONDS) {
+            Instant newEndAt = now.plusSeconds(AUTO_EXTEND_WINDOW_SECONDS);
+            auction.setEndAt(newEndAt);
+            auctionRepository.save(auction);
+
+            Map<String, Object> extendedEvent = new LinkedHashMap<>();
+            extendedEvent.put("event", "AUCTION_EXTENDED");
+            extendedEvent.put("auctionId", auctionId);
+            extendedEvent.put("newEndAt", newEndAt.toString());
+            extendedEvent.put("reason", "Đặt giá sát giờ kết thúc");
+            sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) extendedEvent));
+        }
+
+        Map<String, Object> newBidEvent = new LinkedHashMap<>();
+        newBidEvent.put("event", "NEW_BID");
+        newBidEvent.put("bidId", bid.getId());
+        newBidEvent.put("auctionId", auctionId);
+        newBidEvent.put("currentPrice", bid.getBidAmount());
+        newBidEvent.put("highestBidderId", bidder.getId());
+        newBidEvent.put("placedAt", bid.getPlacedAt().toString());
+        sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) newBidEvent));
+
+        if (previousTopBid.isPresent() && !bidder.getId().equals(previousTopBid.get().getBidderId())) {
+            notifyOutbidUser(previousTopBid.get().getBidderId(), auctionId, bid.getBidAmount());
         }
     }
 
@@ -538,17 +576,15 @@ public class BiddingService {
         Notification savedNotification = notificationRepository.save(notification);
 
         long unreadCount = notificationRepository.countByRecipientIdAndIsReadFalse(previousBidderId);
-        userRepository
-            .findById(previousBidderId)
-            .ifPresent(prevUser -> {
-                Map<String, Object> wsPayload = new LinkedHashMap<>();
-                wsPayload.put("event", "NOTIFICATION");
-                wsPayload.put("notificationId", savedNotification.getId());
-                wsPayload.put("notificationType", "OUTBID");
-                wsPayload.put("content", savedNotification.getContent());
-                wsPayload.put("unreadCount", unreadCount);
-                messagingTemplate.convertAndSendToUser(prevUser.getLogin(), "/queue/notifications", wsPayload);
-            });
+        userRepository.findById(previousBidderId).ifPresent(prevUser -> {
+            Map<String, Object> wsPayload = new LinkedHashMap<>();
+            wsPayload.put("event", "NOTIFICATION");
+            wsPayload.put("notificationId", savedNotification.getId());
+            wsPayload.put("notificationType", "OUTBID");
+            wsPayload.put("content", savedNotification.getContent());
+            wsPayload.put("unreadCount", unreadCount);
+            messagingTemplate.convertAndSendToUser(prevUser.getLogin(), "/queue/notifications", wsPayload);
+        });
     }
 
     private void sendAfterCommit(Runnable action) {
@@ -579,21 +615,19 @@ public class BiddingService {
         deposit.setStatus("REFUNDED");
         depositRepository.save(deposit);
 
-        walletRepository
-            .findByUserIdForUpdate(userId)
-            .ifPresent(wallet -> {
-                wallet.setCoinBalance(wallet.getCoinBalance().add(deposit.getAmount()));
-                walletRepository.save(wallet);
+        walletRepository.findByUserIdForUpdate(userId).ifPresent(wallet -> {
+            wallet.setCoinBalance(wallet.getCoinBalance().add(deposit.getAmount()));
+            walletRepository.save(wallet);
 
-                WalletTransaction tx = new WalletTransaction();
-                tx.setWalletId(wallet.getId());
-                tx.setDepositId(deposit.getId());
-                tx.setTransactionType("DEPOSIT_REFUND");
-                tx.setAmount(deposit.getAmount());
-                tx.setStatus("SUCCESS");
-                tx.setCreatedAt(Instant.now());
-                walletTransactionRepository.save(tx);
-            });
+            WalletTransaction tx = new WalletTransaction();
+            tx.setWalletId(wallet.getId());
+            tx.setDepositId(deposit.getId());
+            tx.setTransactionType("DEPOSIT_REFUND");
+            tx.setAmount(deposit.getAmount());
+            tx.setStatus("SUCCESS");
+            tx.setCreatedAt(Instant.now());
+            walletTransactionRepository.save(tx);
+        });
     }
 
     private Map<String, Object> toBidItem(Bid bid, boolean includeAuctionId) {
@@ -619,13 +653,18 @@ public class BiddingService {
             .findById(auction.getProductId())
             .filter(p -> bidderId.equals(p.getSellerId()))
             .ifPresent(p -> {
-                throw new BadRequestServiceException("Không thể tham gia phiên đấu giá từ sản phẩm của bạn", ENTITY_NAME, "sellercannotbid");
+                throw new BadRequestServiceException(
+                    "Không thể tham gia phiên đấu giá từ sản phẩm của bạn",
+                    ENTITY_NAME,
+                    "sellercannotbid"
+                );
             });
     }
 
     private User getCurrentUser() {
-        String login = SecurityUtils.getCurrentUserLogin()
-            .orElseThrow(() -> new BadRequestServiceException("Chưa đăng nhập", ENTITY_NAME, "unauthorized"));
+        String login = SecurityUtils.getCurrentUserLogin().orElseThrow(() ->
+            new BadRequestServiceException("Chưa đăng nhập", ENTITY_NAME, "unauthorized")
+        );
         return userRepository
             .findOneByLogin(login)
             .orElseThrow(() -> new BadRequestServiceException("Tài khoản không tồn tại", ENTITY_NAME, "usernotfound"));

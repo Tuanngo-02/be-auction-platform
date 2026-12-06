@@ -256,6 +256,10 @@ public class WalletService {
         if (!SandboxPaymentGateway.CODE.equals(tx.getGateway())) {
             throw bad("Giao dịch không thuộc cổng Sandbox", "gatewaymismatch");
         }
+        PaymentGateway sandbox = gateways.get(SandboxPaymentGateway.CODE);
+        if (sandbox == null || !sandbox.isEnabled()) {
+            throw bad("Cổng thanh toán Sandbox chưa được kích hoạt", "gatewaydisabled");
+        }
         if (STATUS_PENDING.equals(tx.getStatus())) {
             String outcome = StringUtils.defaultString(result).trim().toUpperCase(Locale.ROOT);
             switch (outcome) {

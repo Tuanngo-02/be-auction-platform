@@ -56,6 +56,8 @@ public class AuctionAdminService {
     private final AutoAuctionService autoAuctionService;
     private final ComplaintRepository complaintRepository;
     private final DisputeRepository disputeRepository;
+    private final WalletRepository walletRepository;
+    private final WalletTransactionRepository walletTransactionRepository;
 
     public AuctionAdminService(
         ProductRepository productRepository,
@@ -76,7 +78,9 @@ public class AuctionAdminService {
         AiImageCheckService aiImageCheckService,
         AutoAuctionService autoAuctionService,
         ComplaintRepository complaintRepository,
-        DisputeRepository disputeRepository
+        DisputeRepository disputeRepository,
+        WalletRepository walletRepository,
+        WalletTransactionRepository walletTransactionRepository
     ) {
         this.productRepository = productRepository;
         this.productImageRepository = productImageRepository;
@@ -97,6 +101,8 @@ public class AuctionAdminService {
         this.autoAuctionService = autoAuctionService;
         this.complaintRepository = complaintRepository;
         this.disputeRepository = disputeRepository;
+        this.walletRepository = walletRepository;
+        this.walletTransactionRepository = walletTransactionRepository;
     }
 
     // ===================================================================== Overview
@@ -452,8 +458,47 @@ public class AuctionAdminService {
         }
         a.setStatus("CANCELLED");
         auctionRepository.save(a);
+        refundTopBidHold(a, cleanReason);
         recordAuctionAction(admin, a, "CANCEL", cleanReason, sellerIdOf(a));
         return Map.of("auctionId", a.getId(), "status", a.getStatus());
+    }
+
+    /**
+     * Người giữ giá cao nhất đang bị giữ (BID_HOLD) toàn bộ số tiền đã đặt; khi phiên bị hủy phải hoàn lại (BID_REFUND).
+     * Tiền cọc được job {@code AuctionDepositService.releaseDepositsOfClosedAuctions} giải phóng riêng.
+     * An toàn khi đặt giá song song: cả hai luồng đều khóa dòng auction (FOR UPDATE) nên chạy tuần tự.
+     */
+    private void refundTopBidHold(Auction auction, String reason) {
+        Optional<Bid> topBid = bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(auction.getId(), VALID);
+        if (topBid.isEmpty()) {
+            return;
+        }
+        Bid bid = topBid.get();
+        Instant now = Instant.now();
+        walletRepository.findByUserIdForUpdate(bid.getBidderId()).ifPresent(wallet -> {
+            wallet.setCoinBalance(wallet.getCoinBalance().add(bid.getBidAmount()));
+            walletRepository.save(wallet);
+
+            WalletTransaction refundTx = new WalletTransaction();
+            refundTx.setWalletId(wallet.getId());
+            refundTx.setTransactionType(WalletService.TYPE_BID_REFUND);
+            refundTx.setAmount(bid.getBidAmount());
+            refundTx.setStatus("SUCCESS");
+            refundTx.setDescription("Hoàn tiền giữ giá do phiên đấu giá #" + auction.getId() + " bị hủy");
+            refundTx.setCreatedAt(now);
+            walletTransactionRepository.save(refundTx);
+        });
+        notificationService.notify(
+            bid.getBidderId(),
+            "AUCTION_CANCELLED",
+            "Phiên đấu giá #" +
+                auction.getId() +
+                " đã bị quản trị viên hủy (lý do: " +
+                reason +
+                "). Số tiền giữ cho giá đặt " +
+                bid.getBidAmount() +
+                " đã được hoàn về ví của bạn."
+        );
     }
 
     @Transactional
