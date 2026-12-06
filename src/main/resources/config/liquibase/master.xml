@@ -33,6 +33,7 @@
     <include file="config/liquibase/changelog/20261206000019_category_catalog.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261206000020_content_based_module.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261206000021_personal_recommendation_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000022_cf_also_interested_module.xml" relativeToChangelogFile="false"/>
     <!-- jhipster-needle-liquibase-add-changelog - JHipster will add liquibase changelogs here -->
     <!-- jhipster-needle-liquibase-add-constraints-changelog - JHipster will add liquibase constraints changelogs here -->
     <!-- jhipster-needle-liquibase-add-incremental-changelog - JHipster will add incremental liquibase changelogs here -->

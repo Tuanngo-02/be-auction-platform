@@ -23,6 +23,8 @@ public class ApplicationProperties {
 
     private final AiRecommend aiRecommend = new AiRecommend();
 
+    private final Cf cf = new Cf();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -47,6 +49,10 @@ public class ApplicationProperties {
 
     public AiRecommend getAiRecommend() {
         return aiRecommend;
+    }
+
+    public Cf getCf() {
+        return cf;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -222,4 +228,18 @@ public class ApplicationProperties {
     }
 
     // jhipster-needle-application-properties-property-class
+
+    /** Tham số chạy nền của "Người xem phiên này cũng quan tâm"; tham số công thức nằm trong system_configuration. */
+    public static class Cf {
+
+        private long refreshMs = 900000L;
+
+        public long getRefreshMs() {
+            return refreshMs;
+        }
+
+        public void setRefreshMs(long refreshMs) {
+            this.refreshMs = refreshMs;
+        }
+    }
 }
