@@ -1,6 +1,7 @@
 package com.auction.system.web.rest;
 
 import com.auction.system.security.SecurityUtils;
+import com.auction.system.service.ExploreMetricsService;
 import com.auction.system.service.PersonalRecommendationService;
 import com.auction.system.service.PersonalRecommendationService.ForYouResult;
 import com.auction.system.service.ResourceNotFoundException;
@@ -21,16 +22,26 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecommendationController {
 
     private final PersonalRecommendationService personalRecommendationService;
+    private final ExploreMetricsService exploreMetricsService;
 
-    public RecommendationController(PersonalRecommendationService personalRecommendationService) {
+    public RecommendationController(
+        PersonalRecommendationService personalRecommendationService,
+        ExploreMetricsService exploreMetricsService
+    ) {
         this.personalRecommendationService = personalRecommendationService;
+        this.exploreMetricsService = exploreMetricsService;
     }
 
-    /** GET /api/recommendations/for-you?limit=10 → {source: HISTORY | INTERESTS | POPULAR, items: [thẻ phiên + score]}. */
+    /**
+     * GET /api/recommendations/for-you?limit=10 → {source: HISTORY | INTERESTS | POPULAR, items: [thẻ phiên + score + reason (+ exploreFrom)]}.
+     * Mỗi lần trả kết quả tăng bộ đếm lượt hiển thị PERSONAL / EXPLORE.
+     */
     @GetMapping("/for-you")
     public ResponseEntity<ApiResponse<ForYouResult>> getForYou(@RequestParam(value = "limit", required = false) Integer limit) {
         String login = SecurityUtils.getCurrentUserLogin().orElseThrow(() -> new ResourceNotFoundException("Chưa đăng nhập"));
-        return ResponseEntity.ok(ApiResponse.success(personalRecommendationService.getForYou(login, limit)));
+        ForYouResult result = personalRecommendationService.getForYou(login, limit);
+        exploreMetricsService.recordImpressions(result.items());
+        return ResponseEntity.ok(ApiResponse.success(result));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

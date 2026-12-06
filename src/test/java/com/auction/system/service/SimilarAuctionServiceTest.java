@@ -96,9 +96,10 @@ class SimilarAuctionServiceTest {
         add(RING, CAT_JEWELRY, "Nhẫn kim cương", "PNJ", "Nhẫn vàng trắng");
         add(VASE, CAT_DECOR, "Bình gốm Bát Tràng", "", "Bình gốm men lam");
 
+        // λ = 1: không đa dạng hóa, giữ đúng thứ tự theo điểm (các test MMR tự đổi cấu hình).
         lenient()
             .when(contentConfigService.getConfig())
-            .thenReturn(new ContentConfig(0.1, 0.1, 10));
+            .thenReturn(new ContentConfig(0.1, 0.1, 10, 1.0, 50));
         lenient()
             .when(auctionRepository.findById(anyLong()))
             .thenAnswer(inv -> Optional.ofNullable(auctions.get((Long) inv.getArgument(0))));
@@ -241,6 +242,58 @@ class SimilarAuctionServiceTest {
     @Test
     void unknownAuctionThrowsNotFound() {
         assertThatThrownBy(() -> service.getSimilar(999L, null)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // ------------------------------------------------------------------ đa dạng hóa (MMR)
+
+    private static final long CLONE1 = 15L;
+    private static final long CLONE2 = 16L;
+    private static final long TISSOT = 18L;
+
+    /** 2 bản gần trùng Submariner (cùng vector, cùng thương hiệu) và 1 đồng hồ Tissot hướng khác. */
+    private void addNearDuplicates() {
+        add(CLONE1, CAT_WATCH, "Đồng hồ Rolex Submariner 2", "Rolex", "Đồng hồ lặn");
+        add(CLONE2, CAT_WATCH, "Đồng hồ Rolex Submariner 3", "Rolex", "Đồng hồ lặn");
+        add(TISSOT, CAT_WATCH, "Đồng hồ Tissot PRX", "Tissot", "Đồng hồ thép");
+        when(embeddingRepository.findAll()).thenReturn(
+            List.of(
+                emb(SRC, 1f, 0f, 0f),
+                emb(SUBMARINER, 0.9f, 0.43589f, 0f),
+                emb(CLONE1, 0.9f, 0.43589f, 0f),
+                emb(CLONE2, 0.9f, 0.43589f, 0f),
+                emb(TISSOT, 0.88f, -0.475f, 0f),
+                emb(LONGINES, 0.8f, 0.6f, 0f),
+                emb(RING, 0.5f, 0f, 0.86603f),
+                emb(VASE, 0f, 0.2f, 0.9798f)
+            )
+        );
+    }
+
+    @Test
+    void diversityPushesNearDuplicatesDown() {
+        addNearDuplicates();
+        when(contentConfigService.getConfig()).thenReturn(new ContentConfig(0.1, 0.1, 10, 0.7, 50));
+
+        List<Map<String, Object>> result = service.getSimilar(SRC, 3);
+
+        // Theo điểm: SUBMARINER, CLONE1, CLONE2 (cùng 1.1). MMR đưa Tissot (0.98, khác hướng) lên vị trí 2.
+        assertThat(result)
+            .extracting(c -> c.get("auctionId"))
+            .containsExactly(SUBMARINER, TISSOT, CLONE1);
+        // score trả về vẫn là điểm liên quan.
+        assertThat((Double) result.get(1).get("score")).isEqualTo(0.98);
+    }
+
+    @Test
+    void lambdaOneKeepsScoreOrder() {
+        addNearDuplicates();
+
+        assertThat(service.getSimilar(SRC, 3))
+            .extracting(c -> c.get("auctionId"))
+            .containsExactly(SUBMARINER, CLONE1, CLONE2);
+        assertThat(service.getSimilar(SRC, null))
+            .extracting(c -> c.get("auctionId"))
+            .containsExactly(SUBMARINER, CLONE1, CLONE2, TISSOT, LONGINES, RING, VASE);
     }
 
     @Test

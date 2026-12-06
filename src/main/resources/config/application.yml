@@ -237,6 +237,9 @@ application:
     timeout-ms: ${AI_IMAGE_TIMEOUT_MS:15000}
   popularity:
     refresh-ms: ${POPULARITY_REFRESH_MS:300000}
+  cf:
+    refresh-ms: ${CF_REFRESH_MS:900000}
+    category-refresh-ms: ${CF_CATEGORY_REFRESH_MS:3600000}
   ai-recommend:
     enabled: ${AI_RECOMMEND_ENABLED:false}
     service-url: ${AI_RECOMMEND_SERVICE_URL:http://localhost:8001}

@@ -46,16 +46,28 @@ public class UserEventService {
     @Async
     @Transactional
     public void record(String login, Long auctionId, String eventType, Instant at) {
+        record(login, auctionId, eventType, at, null);
+    }
+
+    /**
+     * Ghi một sự kiện kèm nguồn ({@code ref}, ví dụ foryou_explore: lượt xem đến từ thẻ khám phá của "Dành cho bạn").
+     *
+     * @param ref null hoặc tối đa 30 ký tự
+     */
+    @Async
+    @Transactional
+    public void record(String login, Long auctionId, String eventType, Instant at, String ref) {
         if (auctionId == null || !TYPES.contains(eventType) || (login == null && !VIEW.equals(eventType))) {
             return;
         }
         try {
             jdbc.update(
-                "INSERT INTO user_event (user_id, auction_id, event_type, created_at) " +
-                    "SELECT (SELECT u.id FROM jhi_user u WHERE u.login = ?), a.id, ?, ? FROM auction a WHERE a.id = ?",
+                "INSERT INTO user_event (user_id, auction_id, event_type, created_at, ref) " +
+                    "SELECT (SELECT u.id FROM jhi_user u WHERE u.login = ?), a.id, ?, ?, ? FROM auction a WHERE a.id = ?",
                 login,
                 eventType,
                 db(at),
+                ref == null || ref.length() > 30 ? null : ref,
                 auctionId
             );
         } catch (DataAccessException e) {

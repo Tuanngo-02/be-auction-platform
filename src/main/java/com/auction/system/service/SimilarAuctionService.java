@@ -37,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Vector đã chuẩn hóa L2 nên tích vô hướng = cosine. Toàn bộ vector giữ trong RAM, nạp lại sau mỗi lần đồng bộ.</li>
  *   <li>Ứng viên: phiên ACTIVE chưa hết giờ, trừ chính phiên đang xem (và phiên khác của cùng sản phẩm).</li>
  *   <li>Thương hiệu so theo chữ thường, bỏ khoảng trắng; không tính khi rỗng.</li>
+ *   <li>Đa dạng: lấy {@code content.diversity.pool_size} phiên điểm cao nhất rồi chọn lại bằng MMR
+ *       ({@code content.diversity.lambda}, xem {@link MmrReranker}); {@code score} trả về vẫn là điểm liên quan.</li>
  *   <li>Dự phòng (ai-recommend tắt hoặc phiên chưa có vector): phiên ACTIVE cùng danh mục xếp theo hot_score của Popularity.</li>
  * </ul>
  */
@@ -173,7 +175,9 @@ public class SimilarAuctionService {
                 .reversed()
                 .thenComparing(s -> s.auction().getId(), Comparator.naturalOrder())
         );
-        return scored.size() > size ? List.copyOf(scored.subList(0, size)) : scored;
+        int poolSize = Math.max(cfg.diversityPoolSize(), size);
+        List<ScoredAuction> pool = scored.size() > poolSize ? scored.subList(0, poolSize) : scored;
+        return MmrReranker.rerank(pool, ScoredAuction::score, s -> cache.get(s.auction().getProductId()), size, cfg.diversityLambda());
     }
 
     /** Dự phòng: phiên ACTIVE cùng danh mục theo hot_score (Popularity). */

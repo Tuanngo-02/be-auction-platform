@@ -72,6 +72,8 @@ public class SecurityConfiguration {
                     .requestMatchers(HttpMethod.POST, "/api/admin/auth/activate").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/auctions", "/api/auctions/*", "/api/auctions/*/public-bids").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/auctions/*/similar").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/auctions/*/also-interested").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/categories/*/related").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/files/*", "/api/categories/conditions").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
