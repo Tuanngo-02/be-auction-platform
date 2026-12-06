@@ -1,0 +1,45 @@
+# Các dịch vụ AI, mỗi chức năng một container, gom chung project "auctionaisystem"
+# (tách khỏi project "auctionsystem" gồm postgres/redis mà Spring tự bật).
+# Yêu cầu các repo nằm cạnh nhau: <thư mục gốc>/be-auction-platform, ai-image-service (mỗi chức năng AI một Dockerfile).
+#
+#   docker compose -f src/main/docker/ai-services.yml up -d --build
+#
+# Bật bên Spring bằng biến môi trường: AI_IMAGE_CHECK_ENABLED=true, AI_RECOMMEND_ENABLED=true
+name: auctionaisystem
+services:
+  ai-image-service:
+    build: ../../../../ai-image-service
+    image: auctionaisystem/ai-image-service:latest
+    # File ONNX không đẩy lên Git, nạp từ thư mục models/onnx của repo ai-image-service.
+    volumes:
+      - ../../../../ai-image-service/models/onnx:/app/models:ro
+    environment:
+      - AI_THRESHOLD=${AI_IMAGE_THRESHOLD:-0.85}
+    ports:
+      - 8000:8000
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:8000/health']
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+
+  ai-recommend-service:
+    build:
+      context: ../../../../ai-image-service
+      dockerfile: Dockerfile.recommend
+    image: auctionaisystem/ai-recommend-service:latest
+    environment:
+      - AI_MAX_TEXT_CHARS=1500
+      - AI_MAX_BATCH=64
+    # Container chạy cổng 8000 bên trong, mở ra máy ở 8001 (8000 đã dành cho ai-image-service).
+    ports:
+      - 8001:8000
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:8000/health']
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    restart: unless-stopped
