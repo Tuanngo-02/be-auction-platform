@@ -24,6 +24,8 @@ public class UserProfileDTO {
     private String defaultAddress;
     private String maskedIdCard;
     private String avatarUrl;
+    private InterestsDTO interests;
+    private boolean needsInterestOnboarding;
 
     public Long getUserId() {
         return userId;
@@ -167,5 +169,21 @@ public class UserProfileDTO {
 
     public void setAvatarUrl(String avatarUrl) {
         this.avatarUrl = avatarUrl;
+    }
+
+    public InterestsDTO getInterests() {
+        return interests;
+    }
+
+    public void setInterests(InterestsDTO interests) {
+        this.interests = interests;
+    }
+
+    public boolean isNeedsInterestOnboarding() {
+        return needsInterestOnboarding;
+    }
+
+    public void setNeedsInterestOnboarding(boolean needsInterestOnboarding) {
+        this.needsInterestOnboarding = needsInterestOnboarding;
     }
 }

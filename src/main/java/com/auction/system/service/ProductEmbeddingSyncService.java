@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Đồng bộ vector nội dung của sản phẩm APPROVED với ai-recommend-service.
+ * Kèm vector sở thích người dùng (xem {@link UserInterestEmbeddingService}).
  * Chỉ gửi sản phẩm chưa có vector, đã đổi nội dung (source_hash) hoặc được sinh bằng mô hình khác.
  * Dịch vụ AI tắt/lỗi thì bỏ qua lượt này, lượt sau thử lại.
  */
@@ -50,20 +51,23 @@ public class ProductEmbeddingSyncService {
     private final ProductRepository productRepository;
     private final ProductEmbeddingRepository embeddingRepository;
     private final AiRecommendClient client;
-    private final SimilarAuctionService similarAuctionService;
+    private final ProductVectorCache vectorCache;
+    private final UserInterestEmbeddingService interestEmbeddingService;
     private final ApplicationProperties.AiRecommend props;
 
     public ProductEmbeddingSyncService(
         ProductRepository productRepository,
         ProductEmbeddingRepository embeddingRepository,
         AiRecommendClient client,
-        SimilarAuctionService similarAuctionService,
+        ProductVectorCache vectorCache,
+        UserInterestEmbeddingService interestEmbeddingService,
         ApplicationProperties applicationProperties
     ) {
         this.productRepository = productRepository;
         this.embeddingRepository = embeddingRepository;
         this.client = client;
-        this.similarAuctionService = similarAuctionService;
+        this.vectorCache = vectorCache;
+        this.interestEmbeddingService = interestEmbeddingService;
         this.props = applicationProperties.getAiRecommend();
     }
 
@@ -137,7 +141,14 @@ public class ProductEmbeddingSyncService {
         }
 
         if (embedded > 0) {
-            similarAuctionService.reload();
+            vectorCache.reload();
+        }
+
+        // Vector sở thích người dùng ("Dành cho bạn"): cùng quy tắc thiếu / đổi nội dung / đổi mô hình.
+        try {
+            interestEmbeddingService.syncAll(model);
+        } catch (RuntimeException e) {
+            LOG.warn("User interest embedding sync failed: {}", e.getMessage());
         }
         return new SyncResult(pending.size(), embedded, false);
     }

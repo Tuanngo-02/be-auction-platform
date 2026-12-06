@@ -88,7 +88,7 @@ public class UserProfileService {
         dto.setOrdersCount(
             queryCount(
                 "SELECT COUNT(*) FROM orders o JOIN auction_result ar ON o.auction_id = ar.auction_id " +
-                "JOIN bid b ON ar.winning_bid_id = b.id WHERE b.bidder_id = :uid",
+                    "JOIN bid b ON ar.winning_bid_id = b.id WHERE b.bidder_id = :uid",
                 user.getId()
             )
         );
@@ -98,6 +98,10 @@ public class UserProfileService {
         if (!addresses.isEmpty()) {
             dto.setDefaultAddress(addresses.get(0).getAddressText());
         }
+
+        // Sở thích chọn lần đầu: NULL = chưa từng được hỏi → FE hiện hộp thoại
+        dto.setInterests(InterestsCodec.decode(user.getInterests()));
+        dto.setNeedsInterestOnboarding(user.getInterests() == null);
 
         return dto;
     }

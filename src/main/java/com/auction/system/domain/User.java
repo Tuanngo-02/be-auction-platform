@@ -121,6 +121,11 @@ public class User extends AbstractAuditingEntity<Long> implements Serializable {
     @Column(name = "email_verified")
     private Boolean emailVerified = false;
 
+    /** Sở thích chọn lần đầu, dạng JSON gọn (xem InterestsCodec). NULL = chưa từng được hỏi. */
+    @JsonIgnore
+    @Column(name = "interests", length = 500)
+    private String interests;
+
     @JsonIgnore
     @ManyToMany
     @JoinTable(
@@ -314,6 +319,14 @@ public class User extends AbstractAuditingEntity<Long> implements Serializable {
 
     public void setEmailVerified(Boolean emailVerified) {
         this.emailVerified = emailVerified;
+    }
+
+    public String getInterests() {
+        return interests;
+    }
+
+    public void setInterests(String interests) {
+        this.interests = interests;
     }
 
     @Override

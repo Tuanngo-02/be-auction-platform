@@ -2,6 +2,7 @@ package com.auction.system.web.rest;
 
 import com.auction.system.service.BadRequestServiceException;
 import com.auction.system.service.FileStorageService;
+import com.auction.system.service.UserInterestService;
 import com.auction.system.service.UserProfileService;
 import com.auction.system.service.dto.*;
 import jakarta.validation.Valid;
@@ -23,10 +24,16 @@ public class UserProfileController {
 
     private final UserProfileService userProfileService;
     private final FileStorageService fileStorageService;
+    private final UserInterestService userInterestService;
 
-    public UserProfileController(UserProfileService userProfileService, FileStorageService fileStorageService) {
+    public UserProfileController(
+        UserProfileService userProfileService,
+        FileStorageService fileStorageService,
+        UserInterestService userInterestService
+    ) {
         this.userProfileService = userProfileService;
         this.fileStorageService = fileStorageService;
+        this.userInterestService = userInterestService;
     }
 
     @GetMapping
@@ -103,5 +110,23 @@ public class UserProfileController {
         @RequestParam(defaultValue = "10") int size
     ) {
         return ResponseEntity.ok(ApiResponse.success(userProfileService.getMyActivities(page, size)));
+    }
+
+    /** Sở thích đã chọn ({@code status} null = chưa từng được hỏi). */
+    @GetMapping("/interests")
+    public ResponseEntity<ApiResponse<InterestsDTO>> getMyInterests() {
+        return ResponseEntity.ok(ApiResponse.success(userInterestService.getMine()));
+    }
+
+    /** Lưu sở thích (lần đầu hoặc sửa trong trang hồ sơ): {"categoryIds":[1,4],"keywords":"đồng hồ cơ cổ"}. */
+    @PutMapping("/interests")
+    public ResponseEntity<ApiResponse<InterestsDTO>> saveMyInterests(@RequestBody InterestsDTO req) {
+        return ResponseEntity.ok(ApiResponse.success(userInterestService.saveMine(req)));
+    }
+
+    /** Bỏ qua hộp thoại chọn sở thích; không hỏi lại. */
+    @PostMapping("/interests/skip")
+    public ResponseEntity<ApiResponse<InterestsDTO>> skipMyInterests() {
+        return ResponseEntity.ok(ApiResponse.success(userInterestService.skip()));
     }
 }
