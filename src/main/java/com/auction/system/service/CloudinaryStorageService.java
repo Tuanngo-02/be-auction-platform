@@ -74,7 +74,7 @@ public class CloudinaryStorageService {
         String boundary = "----AuctionHubCloudinary" + UUID.randomUUID().toString().replace("-", "");
         byte[] body = buildMultipartBody(boundary, signedParams, apiKey, signature, fileName, contentType, content);
 
-        String endpoint = String.format("https://api.cloudinary.com/v1_1/%s/%s/upload", cloudName, resourceType);
+        String endpoint = "https://api.cloudinary.com/v1_1/%s/%s/upload".formatted(cloudName, resourceType);
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(endpoint))
             .timeout(Duration.ofSeconds(30))
@@ -114,10 +114,7 @@ public class CloudinaryStorageService {
             return "";
         }
         String trimmed = raw.trim();
-        if (
-            (trimmed.startsWith("\"") && trimmed.endsWith("\"")) ||
-            (trimmed.startsWith("'") && trimmed.endsWith("'"))
-        ) {
+        if ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
             return trimmed.substring(1, trimmed.length() - 1).trim();
         }
         return trimmed;
@@ -136,13 +133,17 @@ public class CloudinaryStorageService {
 
     String signParams(TreeMap<String, String> params, String apiSecret) {
         String toSign =
-            params.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining("&")) + apiSecret;
+            params
+                .entrySet()
+                .stream()
+                .map(e -> e.getKey() + "=" + e.getValue())
+                .collect(Collectors.joining("&")) + apiSecret;
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-1");
             byte[] digest = md.digest(toSign.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(digest.length * 2);
             for (byte b : digest) {
-                hex.append(String.format("%02x", b));
+                hex.append("%02x".formatted(b));
             }
             return hex.toString();
         } catch (NoSuchAlgorithmException ex) {

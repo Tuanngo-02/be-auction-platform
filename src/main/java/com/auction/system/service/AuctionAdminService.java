@@ -507,7 +507,7 @@ public class AuctionAdminService {
         if (topBid.isEmpty()) {
             return;
         }
-        Bid bid = topBid.get();
+        Bid bid = topBid.orElseThrow();
         Instant now = Instant.now();
         walletRepository.findByUserIdForUpdate(bid.getBidderId()).ifPresent(wallet -> {
             wallet.setCoinBalance(wallet.getCoinBalance().add(bid.getBidAmount()));

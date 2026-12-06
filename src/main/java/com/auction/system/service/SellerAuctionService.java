@@ -374,10 +374,10 @@ public class SellerAuctionService {
         }
 
         Optional<AuctionResult> resultOpt = auctionResultRepository.findById(auctionId);
-        if (resultOpt.isPresent() && resultOpt.get().getWinningBidId() != null) {
-            Optional<Bid> winningBidOpt = bidRepository.findById(resultOpt.get().getWinningBidId());
+        if (resultOpt.isPresent() && resultOpt.orElseThrow().getWinningBidId() != null) {
+            Optional<Bid> winningBidOpt = bidRepository.findById(resultOpt.orElseThrow().getWinningBidId());
             if (winningBidOpt.isPresent()) {
-                Bid winningBid = winningBidOpt.get();
+                Bid winningBid = winningBidOpt.orElseThrow();
                 dto.setHasWinner(true);
                 dto.setWinningBidId(winningBid.getId());
                 dto.setWinningPrice(winningBid.getBidAmount());
@@ -446,7 +446,7 @@ public class SellerAuctionService {
             return "Bidder***00";
         }
         int lastTwoDigits = Math.floorMod(bidderId, 100);
-        return String.format("Bidder***%02d", lastTwoDigits);
+        return "Bidder***%02d".formatted(lastTwoDigits);
     }
 
     private boolean canEdit(Auction auction) {

@@ -200,11 +200,11 @@ public class AuctionLifecycleService {
         Optional<Bid> topBidOpt = bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(auctionId, "VALID");
         boolean meetsReserve =
             topBidOpt.isPresent() &&
-            (auction.getReservePrice() == null || topBidOpt.get().getBidAmount().compareTo(auction.getReservePrice()) >= 0);
+            (auction.getReservePrice() == null || topBidOpt.orElseThrow().getBidAmount().compareTo(auction.getReservePrice()) >= 0);
 
-        Bid winningBid = meetsReserve ? topBidOpt.get() : null;
+        Bid winningBid = meetsReserve ? topBidOpt.orElseThrow() : null;
         if (topBidOpt.isPresent() && !meetsReserve) {
-            refundUnmetReserveTopBid(topBidOpt.get(), now);
+            refundUnmetReserveTopBid(topBidOpt.orElseThrow(), now);
         }
 
         auction.setStatus(STATUS_FINISHED);

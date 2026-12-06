@@ -310,11 +310,11 @@ public class WalletService {
             return false;
         }
         Optional<WalletTransaction> found = transactionRepository.findByReferenceCodeForUpdate(code);
-        if (found.isEmpty() || !TYPE_TOPUP.equals(found.get().getTransactionType())) {
+        if (found.isEmpty() || !TYPE_TOPUP.equals(found.orElseThrow().getTransactionType())) {
             LOG.warn("SePay webhook id={} references unknown top-up code {}", payload.id(), code);
             return false;
         }
-        WalletTransaction tx = found.get();
+        WalletTransaction tx = found.orElseThrow();
         if (!SepayPaymentGateway.CODE.equals(tx.getGateway())) {
             LOG.warn("SePay webhook id={} references top-up {} of gateway {}", payload.id(), code, tx.getGateway());
             return false;

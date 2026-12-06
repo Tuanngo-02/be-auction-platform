@@ -201,7 +201,7 @@ public class AuthModuleService {
             .or(() -> userRepository.findOneByPhone(identifier));
 
         // Chống dò tài khoản: không tồn tại hoặc đã xác minh đều trả cùng một phản hồi thành công, chỉ không gửi OTP
-        if (found.isEmpty() || found.get().isActivated() || found.get().getEmail() == null) {
+        if (found.isEmpty() || found.orElseThrow().isActivated() || found.orElseThrow().getEmail() == null) {
             if (isEmail) {
                 otpAttemptGuard.checkSendAllowed(identifier.toLowerCase(Locale.ROOT), "REGISTER_EMAIL");
             }
@@ -210,7 +210,7 @@ public class AuthModuleService {
             data.put("otpExpiresIn", 300);
             return data;
         }
-        User user = found.get();
+        User user = found.orElseThrow();
 
         otpAttemptGuard.checkSendAllowed(user.getEmail(), "REGISTER_EMAIL");
         String otpCode = generateOtp();

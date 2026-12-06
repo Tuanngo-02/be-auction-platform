@@ -46,7 +46,7 @@ class AdminPopularityIT {
     }
 
     private static String body(String bidder, String price, String time, String top) {
-        return String.format("{\"weightBidder\":%s,\"weightPrice\":%s,\"weightTime\":%s,\"topSize\":%s}", bidder, price, time, top);
+        return "{\"weightBidder\":%s,\"weightPrice\":%s,\"weightTime\":%s,\"topSize\":%s}".formatted(bidder, price, time, top);
     }
 
     @Test
