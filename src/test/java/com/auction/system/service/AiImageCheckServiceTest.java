@@ -59,6 +59,34 @@ class AiImageCheckServiceTest {
     }
 
     @Test
+    void isTrustedImageUrlAcceptsOnlyOwnUploadUrls() {
+        ApplicationProperties props = new ApplicationProperties();
+        props.getCloudinary().setCloudName("demo-cloud");
+        AiImageCheckService service = new AiImageCheckService(
+            imageAnalysisRepository,
+            props,
+            new ObjectMapper(),
+            null,
+            mock(HttpClient.class)
+        );
+
+        assertThat(service.isTrustedImageUrl("/api/files/0b8f-uuid.png")).isTrue();
+        assertThat(service.isTrustedImageUrl("https://res.cloudinary.com/demo-cloud/image/upload/v1/auctionhub/products/a.jpg")).isTrue();
+
+        assertThat(service.isTrustedImageUrl("/api/files/../x.png")).isFalse();
+        assertThat(service.isTrustedImageUrl("/api/files/a.pdf")).isFalse();
+        assertThat(service.isTrustedImageUrl("https://res.cloudinary.com/other-cloud/image/upload/v1/a.jpg")).isFalse();
+        assertThat(service.isTrustedImageUrl("http://res.cloudinary.com/demo-cloud/image/upload/v1/a.jpg")).isFalse();
+        assertThat(service.isTrustedImageUrl("https://res.cloudinary.com@evil.com/demo-cloud/image/upload/a.jpg")).isFalse();
+        assertThat(service.isTrustedImageUrl("https://res.cloudinary.com:8443/demo-cloud/image/upload/a.jpg")).isFalse();
+        assertThat(service.isTrustedImageUrl("http://169.254.169.254/latest/meta-data")).isFalse();
+        assertThat(service.isTrustedImageUrl(null)).isFalse();
+
+        // Không cấu hình Cloudinary → chỉ nhận ảnh lưu cục bộ
+        assertThat(aiImageCheckService.isTrustedImageUrl("https://res.cloudinary.com/demo-cloud/image/upload/v1/a.jpg")).isFalse();
+    }
+
+    @Test
     void computeAiCheckStatusReturnsPendingWhenImagesNullOrEmpty() {
         assertThat(aiImageCheckService.computeAiCheckStatus(null, Map.of())).isEqualTo(AiImageCheckService.STATUS_PENDING);
         assertThat(aiImageCheckService.computeAiCheckStatus(List.of(), Map.of())).isEqualTo(AiImageCheckService.STATUS_PENDING);
@@ -118,13 +146,7 @@ class AiImageCheckServiceTest {
         when(fakeResp.statusCode()).thenReturn(200);
         when(fakeResp.body()).thenReturn("{\"isAiGenerated\":true,\"fakeProbability\":0.91}");
 
-        AiImageCheckService enabledService = new AiImageCheckService(
-            imageAnalysisRepository,
-            props,
-            new ObjectMapper(),
-            null,
-            httpClient
-        );
+        AiImageCheckService enabledService = new AiImageCheckService(imageAnalysisRepository, props, new ObjectMapper(), null, httpClient);
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
             .thenReturn(realResp)

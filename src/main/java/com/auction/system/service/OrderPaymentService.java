@@ -14,9 +14,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tech.jhipster.config.JHipsterConstants;
 
 @Service
 @Transactional
@@ -49,6 +52,7 @@ public class OrderPaymentService {
     private final Map<String, PaymentGateway> gateways;
     private final String mailUsername;
     private final OtpAttemptGuard otpAttemptGuard;
+    private final Environment environment;
 
     public OrderPaymentService(
         AuctionOrderRepository orderRepository,
@@ -68,7 +72,8 @@ public class OrderPaymentService {
         ShipmentRepository shipmentRepository,
         List<PaymentGateway> gatewayList,
         @Value("${spring.mail.username:}") String mailUsername,
-        OtpAttemptGuard otpAttemptGuard
+        OtpAttemptGuard otpAttemptGuard,
+        Environment environment
     ) {
         this.orderRepository = orderRepository;
         this.auctionRepository = auctionRepository;
@@ -91,6 +96,7 @@ public class OrderPaymentService {
                 : gatewayList.stream().collect(Collectors.toMap(PaymentGateway::code, g -> g, (a, b) -> a, LinkedHashMap::new));
         this.mailUsername = mailUsername;
         this.otpAttemptGuard = otpAttemptGuard;
+        this.environment = environment;
     }
 
     @Transactional(readOnly = true)
@@ -167,7 +173,10 @@ public class OrderPaymentService {
         otp.setCreatedAt(Instant.now());
         otpVerificationRepository.save(otp);
 
-        LOG.info("[DEV OTP] Mã xác nhận thanh toán đơn hàng #{} cho {} là: {}", orderId, email, otpCode);
+        // Chỉ ghi mã OTP ra log ở profile dev (mức DEBUG) để hỗ trợ kiểm thử; không bao giờ ghi ở môi trường khác.
+        if (LOG.isDebugEnabled() && isDevProfile()) {
+            LOG.debug("[DEV OTP] Mã xác nhận thanh toán đơn hàng #{} cho {} là: {}", orderId, email, otpCode);
+        }
         if (mailUsername != null && !mailUsername.isBlank()) {
             String recipientName = StringUtils.defaultIfBlank(bidder.getFullName(), bidder.getLogin());
             String content =
@@ -196,7 +205,12 @@ public class OrderPaymentService {
 
     public Map<String, Object> payWinningAuction(Long orderId, PayWinningAuctionRequestDTO req) {
         User bidder = getCurrentUser();
-        OrderContext ctx = loadAndVerifyWinnerOrder(orderId, bidder.getId());
+        // Khóa dòng đơn hàng (SELECT … FOR UPDATE) trước mọi kiểm tra: hai yêu cầu thanh toán đồng thời cho cùng đơn
+        // sẽ chạy tuần tự, yêu cầu sau thấy trạng thái đã thanh toán và bị từ chối.
+        AuctionOrder lockedOrder = orderRepository
+            .findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng"));
+        OrderContext ctx = loadAndVerifyWinnerOrder(lockedOrder, bidder.getId());
         validateOrderPayable(orderId, ctx);
 
         if (req != null && req.getAmount() != null && req.getAmount().compareTo(ctx.payableAmount) != 0) {
@@ -251,6 +265,16 @@ public class OrderPaymentService {
             }
         }
 
+        // Địa chỉ giao hàng phải thuộc về chính người thắng (chống IDOR), kiểm tra trước khi trừ tiền.
+        Long shippingAddressId = null;
+        if (req != null && req.getAddressId() != null) {
+            shippingAddressId = addressRepository
+                .findById(req.getAddressId())
+                .filter(a -> bidder.getId().equals(a.getUserId()))
+                .map(Address::getId)
+                .orElseThrow(() -> new BadRequestServiceException("Địa chỉ giao hàng không hợp lệ", ENTITY_NAME, "addressinvalid"));
+        }
+
         verifyPaymentOtp(bidder, orderId, req != null ? req.getOtpCode() : null);
 
         Instant now = Instant.now();
@@ -292,8 +316,8 @@ public class OrderPaymentService {
             depositRepository.save(ctx.lockedDepositEntity);
         }
 
-        if (req != null && req.getAddressId() != null) {
-            ctx.order.setAddressId(req.getAddressId());
+        if (shippingAddressId != null) {
+            ctx.order.setAddressId(shippingAddressId);
         }
         ctx.order.setOrderStatus(ORDER_AWAITTING_DELIVERY);
         orderRepository.save(ctx.order);
@@ -500,8 +524,15 @@ public class OrderPaymentService {
         if (!otp.getOtpCode().equals(otpCode.trim())) {
             throw otpAttemptGuard.recordFailure(otp.getId());
         }
+        // Tiêu thụ OTP nguyên tử: chỉ một yêu cầu cập nhật được used=false → true, yêu cầu đồng thời còn lại bị từ chối.
+        if (otpVerificationRepository.markUsedIfUnused(otp.getId()) != 1) {
+            throw new BadRequestServiceException("Mã OTP không tồn tại hoặc đã được sử dụng", ENTITY_NAME, "otpinvalid");
+        }
         otp.setUsed(true);
-        otpVerificationRepository.save(otp);
+    }
+
+    private boolean isDevProfile() {
+        return environment != null && environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_DEVELOPMENT));
     }
 
     private String normalizePaymentStatus(String raw) {
@@ -540,6 +571,10 @@ public class OrderPaymentService {
 
     private OrderContext loadAndVerifyWinnerOrder(Long orderId, Long bidderId) {
         AuctionOrder order = orderRepository.findById(orderId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng"));
+        return loadAndVerifyWinnerOrder(order, bidderId);
+    }
+
+    private OrderContext loadAndVerifyWinnerOrder(AuctionOrder order, Long bidderId) {
         Auction auction = auctionRepository
             .findById(order.getAuctionId())
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên đấu giá"));

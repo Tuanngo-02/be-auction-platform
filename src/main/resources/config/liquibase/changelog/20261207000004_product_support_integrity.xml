@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Ràng buộc toàn vẹn chống gửi trùng do race:
+        - review(order_id, reviewer_id): mỗi người chỉ đánh giá một đơn hàng một lần.
+        - report(reporter_id, auction_id): mỗi người chỉ báo cáo một phiên đấu giá một lần.
+        Trước khi thêm unique constraint, xóa các dòng trùng hiện có và GIỮ LẠI dòng cũ nhất (id nhỏ nhất).
+        Lưu ý: dữ liệu seed dev có report id=1 và id=5003 cùng (reporter_id=4, auction_id=1) → id=5003 sẽ bị xóa.
+        Không bảng nào có khóa ngoại trỏ tới review/report nên xóa an toàn.
+    -->
+    <changeSet id="20261207000004-1" author="auction-system">
+        <comment>Xóa đánh giá trùng (order_id, reviewer_id), giữ bản ghi có id nhỏ nhất</comment>
+        <sql>
+            DELETE FROM review
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (PARTITION BY order_id, reviewer_id ORDER BY id) AS rn
+                    FROM review
+                ) dup
+                WHERE dup.rn > 1
+            )
+        </sql>
+    </changeSet>
+
+    <changeSet id="20261207000004-2" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM pg_constraint WHERE conname = 'ux_review_order_reviewer'</sqlCheck>
+        </preConditions>
+        <addUniqueConstraint tableName="review" columnNames="order_id, reviewer_id" constraintName="ux_review_order_reviewer"/>
+    </changeSet>
+
+    <changeSet id="20261207000004-3" author="auction-system">
+        <comment>Xóa báo cáo trùng (reporter_id, auction_id), giữ bản ghi có id nhỏ nhất</comment>
+        <sql>
+            DELETE FROM report
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (PARTITION BY reporter_id, auction_id ORDER BY id) AS rn
+                    FROM report
+                ) dup
+                WHERE dup.rn > 1
+            )
+        </sql>
+    </changeSet>
+
+    <changeSet id="20261207000004-4" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM pg_constraint WHERE conname = 'ux_report_reporter_auction'</sqlCheck>
+        </preConditions>
+        <addUniqueConstraint tableName="report" columnNames="reporter_id, auction_id" constraintName="ux_report_reporter_auction"/>
+    </changeSet>
+</databaseChangeLog>

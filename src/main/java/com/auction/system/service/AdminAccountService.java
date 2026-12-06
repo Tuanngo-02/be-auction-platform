@@ -61,6 +61,7 @@ public class AdminAccountService {
     private final MailService mailService;
     private final PasswordEncoder passwordEncoder;
     private final CacheManager cacheManager;
+    private final TokenRevocationService tokenRevocationService;
     private final String frontendUrl;
     private final String mailUsername;
 
@@ -75,6 +76,7 @@ public class AdminAccountService {
         MailService mailService,
         PasswordEncoder passwordEncoder,
         CacheManager cacheManager,
+        TokenRevocationService tokenRevocationService,
         @Value("${FRONTEND_URL:http://localhost:3000}") String frontendUrl,
         @Value("${spring.mail.username:}") String mailUsername
     ) {
@@ -85,6 +87,7 @@ public class AdminAccountService {
         this.mailService = mailService;
         this.passwordEncoder = passwordEncoder;
         this.cacheManager = cacheManager;
+        this.tokenRevocationService = tokenRevocationService;
         this.frontendUrl = StringUtils.removeEnd(StringUtils.defaultIfBlank(frontendUrl, "http://localhost:3000").trim(), "/");
         this.mailUsername = StringUtils.trimToEmpty(mailUsername);
     }
@@ -242,6 +245,8 @@ public class AdminAccountService {
         if (STATUS_LOCKED.equals(target)) {
             List<LoginSession> sessions = sessionRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
             sessionRepository.deleteAll(sessions);
+            // Vô hiệu hóa luôn các access token (JWT) đang còn hạn của tài khoản bị khóa
+            tokenRevocationService.revokeAllTokens(user.getId());
         }
         evictUserCaches(user);
         return toView(user);

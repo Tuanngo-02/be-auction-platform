@@ -77,13 +77,28 @@ public class AdminAuthService {
             throw new BadRequestServiceException("Mật khẩu xác nhận không khớp", ENTITY_NAME, "passwordmismatch");
         }
         RBucket<Long> bucket = redissonClient.getBucket(ACTIVATION_PREFIX + req.getActivationToken().trim());
-        Long userId = bucket.getAndDelete();
+        Long userId = bucket.get();
         if (userId == null) {
             throw new BadRequestServiceException("Token kích hoạt đã hết hạn hoặc đã được sử dụng", ENTITY_NAME, "expiredtoken");
         }
         User user = userRepository
             .findById(userId)
             .orElseThrow(() -> new BadRequestServiceException("Tài khoản Admin không tồn tại", ENTITY_NAME, "usernotfound"));
+
+        // Chỉ kích hoạt tài khoản đang chờ: không cho dùng liên kết để mở khóa tài khoản bị khóa hoặc đặt lại mật khẩu
+        // của tài khoản đã kích hoạt
+        if ("LOCKED".equalsIgnoreCase(user.getAccountStatus()) || "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())) {
+            bucket.delete();
+            throw new BadRequestServiceException("Tài khoản đã bị khóa, không thể kích hoạt", ENTITY_NAME, "accountlocked");
+        }
+        if (user.isActivated()) {
+            bucket.delete();
+            throw new BadRequestServiceException("Tài khoản đã được kích hoạt trước đó", ENTITY_NAME, "alreadyactivated");
+        }
+        // Xóa token (dùng một lần); nếu đã bị request khác dùng mất thì từ chối
+        if (bucket.getAndDelete() == null) {
+            throw new BadRequestServiceException("Token kích hoạt đã hết hạn hoặc đã được sử dụng", ENTITY_NAME, "expiredtoken");
+        }
 
         user.setPassword(passwordEncoder.encode(req.getNewPassword()));
         user.setAccountStatus("ACTIVE");
@@ -108,8 +123,9 @@ public class AdminAuthService {
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
     public Map<String, Object> getMyPermissions() {
-        String login = SecurityUtils.getCurrentUserLogin()
-            .orElseThrow(() -> new BadRequestServiceException("Chưa đăng nhập", ENTITY_NAME, "unauthorized"));
+        String login = SecurityUtils.getCurrentUserLogin().orElseThrow(() ->
+            new BadRequestServiceException("Chưa đăng nhập", ENTITY_NAME, "unauthorized")
+        );
         User user = userRepository
             .findOneWithAuthoritiesByLogin(login)
             .orElseThrow(() -> new BadRequestServiceException("Tài khoản không tồn tại", ENTITY_NAME, "usernotfound"));
@@ -125,10 +141,10 @@ public class AdminAuthService {
             : entityManager
                   .createNativeQuery(
                       "SELECT DISTINCT p.permission_name " +
-                      "FROM role_permission rp " +
-                      "JOIN permission p ON p.id = rp.permission_id " +
-                      "WHERE rp.role_name IN (:roles) " +
-                      "ORDER BY p.permission_name"
+                          "FROM role_permission rp " +
+                          "JOIN permission p ON p.id = rp.permission_id " +
+                          "WHERE rp.role_name IN (:roles) " +
+                          "ORDER BY p.permission_name"
                   )
                   .setParameter("roles", authorityNames)
                   .getResultList();

@@ -120,28 +120,58 @@ public class SupportAdminService {
         User me = currentUser();
         String statusFilter = StringUtils.isBlank(status) ? null : status.trim().toUpperCase(Locale.ROOT);
         String kw = StringUtils.trimToNull(keyword);
-        List<Map<String, Object>> rows = loadViews(complaintRepository.findAll())
+        // Lọc "được giao cho tôi" ngay ở DB; trạng thái là giá trị suy ra (dispute + notification) nên vẫn lọc trong bộ nhớ
+        List<Complaint> complaints = Boolean.TRUE.equals(assignedToMe)
+            ? complaintRepository.findBySupportAdminId(me.getId())
+            : complaintRepository.findAll();
+        List<ComplaintView> views = loadViews(complaints)
             .stream()
             .filter(v -> statusFilter == null || "ALL".equals(statusFilter) || statusFilter.equals(v.status()))
-            .filter(v -> !Boolean.TRUE.equals(assignedToMe) || me.getId().equals(v.complaint().getSupportAdminId()))
-            .filter(
-                v ->
-                    kw == null ||
-                    StringUtils.containsIgnoreCase(v.complaint().getComplaintContent(), kw) ||
-                    StringUtils.containsIgnoreCase(userName(v.complaint().getRequesterId()), kw) ||
-                    kw.equals(String.valueOf(v.complaint().getId()))
-            )
+            .toList();
+        if (kw != null) {
+            // Nạp tên người gửi theo lô (1 truy vấn) thay vì tra từng người cho mỗi khiếu nại
+            Map<Long, String> requesterNames = userNames(
+                views
+                    .stream()
+                    .map(v -> v.complaint().getRequesterId())
+                    .toList()
+            );
+            views = views
+                .stream()
+                .filter(
+                    v ->
+                        StringUtils.containsIgnoreCase(v.complaint().getComplaintContent(), kw) ||
+                        StringUtils.containsIgnoreCase(requesterNames.get(v.complaint().getRequesterId()), kw) ||
+                        kw.equals(String.valueOf(v.complaint().getId()))
+                )
+                .toList();
+        }
+        List<ComplaintView> sorted = views
+            .stream()
             .sorted(
                 Comparator.comparing((ComplaintView v) -> v.complaint().getCreatedAt(), Comparator.nullsLast(Comparator.reverseOrder()))
             )
+            .toList();
+
+        // Phân trang trước, rồi mới nạp tên người dùng theo lô cho các dòng của trang hiện tại
+        PageResponseDTO<ComplaintView> viewPage = paginate(sorted, page, size);
+        List<Long> pageUserIds = new ArrayList<>();
+        for (ComplaintView v : viewPage.getItems()) {
+            pageUserIds.add(v.complaint().getRequesterId());
+            pageUserIds.add(v.complaint().getSupportAdminId());
+        }
+        Map<Long, String> names = userNames(pageUserIds);
+        List<Map<String, Object>> rows = viewPage
+            .getItems()
+            .stream()
             .map(v -> {
                 Complaint c = v.complaint();
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("complaintId", c.getId());
                 row.put("requesterId", c.getRequesterId());
-                row.put("requesterName", userName(c.getRequesterId()));
+                row.put("requesterName", c.getRequesterId() == null ? null : names.get(c.getRequesterId()));
                 row.put("supportAdminId", c.getSupportAdminId());
-                row.put("supportAdminName", userName(c.getSupportAdminId()));
+                row.put("supportAdminName", c.getSupportAdminId() == null ? null : names.get(c.getSupportAdminId()));
                 row.put("auctionId", c.getAuctionId());
                 row.put("orderId", c.getOrderId());
                 row.put("contentPreview", StringUtils.abbreviate(c.getComplaintContent(), 120));
@@ -151,7 +181,20 @@ public class SupportAdminService {
                 return row;
             })
             .toList();
-        return paginate(rows, page, size);
+        return new PageResponseDTO<>(new ArrayList<>(rows), viewPage.getTotalElements(), viewPage.getPage(), viewPage.getSize());
+    }
+
+    /** Nạp tên hiển thị của nhiều người dùng bằng một truy vấn (bỏ qua id null). */
+    private Map<Long, String> userNames(Collection<Long> userIds) {
+        Set<Long> ids = userIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> names = new HashMap<>();
+        if (ids.isEmpty()) {
+            return names;
+        }
+        for (User u : userRepository.findAllById(ids)) {
+            names.put(u.getId(), displayName(u));
+        }
+        return names;
     }
 
     public Map<String, Object> getComplaintDetail(Long complaintId) {
@@ -208,11 +251,12 @@ public class SupportAdminService {
 
         List<Map<String, Object>> responses = new ArrayList<>();
         List<Map<String, Object>> evidenceRequests = new ArrayList<>();
+        Map<Long, String> recipientNames = userNames(notifications.stream().map(Notification::getRecipientId).toList());
         for (Notification n : notifications) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("notificationId", n.getId());
             item.put("recipientId", n.getRecipientId());
-            item.put("recipientName", userName(n.getRecipientId()));
+            item.put("recipientName", n.getRecipientId() == null ? null : recipientNames.get(n.getRecipientId()));
             item.put("content", ComplaintNotificationFormat.stripPrefix(n.getContent()));
             item.put("createdAt", n.getCreatedAt());
             item.put("isRead", Boolean.TRUE.equals(n.getIsRead()));
@@ -261,8 +305,12 @@ public class SupportAdminService {
         if (c.getSupportAdminId() != null && !c.getSupportAdminId().equals(assignee)) {
             throw bad("Khiếu nại đã được quản trị viên khác tiếp nhận", "alreadyassigned");
         }
+        // UPDATE có điều kiện (support_admin_id IS NULL) để hai quản trị viên không thể cùng tiếp nhận một khiếu nại
+        if (complaintRepository.claim(c.getId(), assignee) != 1) {
+            throw bad("Khiếu nại đã được quản trị viên khác tiếp nhận", "alreadyassigned");
+        }
+        // Đồng bộ entity đang quản lý với giá trị vừa ghi (cùng giá trị nên không phát sinh cập nhật khác)
         c.setSupportAdminId(assignee);
-        complaintRepository.save(c);
         notificationService.notify(
             c.getRequesterId(),
             ComplaintNotificationFormat.TYPE_SUPPORT_RESPONSE,

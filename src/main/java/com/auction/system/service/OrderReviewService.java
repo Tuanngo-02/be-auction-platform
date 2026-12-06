@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderReviewService {
 
     private static final String ENTITY_NAME = "review";
+    /** Unique constraint tạo bởi changelog 20261207000004_product_support_integrity.xml. */
+    static final String UX_REVIEW_ORDER_REVIEWER = "ux_review_order_reviewer";
     private static final Set<String> REVIEWABLE_ORDER_STATUSES = Set.of("COMPLETED", "DELIVERED");
 
     private final ReviewRepository reviewRepository;
@@ -119,7 +122,16 @@ public class OrderReviewService {
         review.setReviewContent(content);
         review.setCreatedAt(Instant.now());
 
-        Review saved = reviewRepository.save(review);
+        Review saved;
+        try {
+            // id IDENTITY → INSERT chạy ngay khi save; unique (order_id, reviewer_id) chặn race gửi đánh giá trùng
+            saved = reviewRepository.save(review);
+        } catch (DataIntegrityViolationException ex) {
+            if (ConstraintViolationUtils.isViolationOf(ex, UX_REVIEW_ORDER_REVIEWER)) {
+                throw new BadRequestServiceException("Bạn đã đánh giá đơn hàng này rồi", ENTITY_NAME, "alreadyreviewed");
+            }
+            throw ex;
+        }
         return new OrderReviewCreatedDTO(saved.getId(), saved.getOrderId(), saved.getRating());
     }
 

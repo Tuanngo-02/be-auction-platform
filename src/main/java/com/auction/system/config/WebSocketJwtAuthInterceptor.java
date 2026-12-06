@@ -22,6 +22,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class WebSocketJwtAuthInterceptor implements ChannelInterceptor {
 
+    /** Tiền tố đích ứng dụng, khớp {@code setApplicationDestinationPrefixes("/app")} trong WebSocketConfig. */
+    static final String APP_DESTINATION_PREFIX = "/app/";
+
     private static final Set<String> ADMIN_ALERT_ROLES = Set.of(
         AuthoritiesConstants.SUPER_ADMIN,
         AuthoritiesConstants.SYSTEM_ADMIN,
@@ -60,6 +63,11 @@ public class WebSocketJwtAuthInterceptor implements ChannelInterceptor {
         if (StompCommand.SEND.equals(accessor.getCommand())) {
             if (accessor.getUser() == null) {
                 throw new MessageDeliveryException(message, "Authentication required to send STOMP messages");
+            }
+            // Chỉ cho client SEND tới controller (/app/**). Chặn gửi thẳng vào broker (/topic, /queue, /user)
+            // để giả mạo sự kiện NEW_BID / AUCTION_ENDED cho người khác.
+            if (destination == null || !destination.startsWith(APP_DESTINATION_PREFIX)) {
+                throw new MessageDeliveryException(message, "Forbidden: SEND only allowed to application destinations");
             }
         } else if (StompCommand.SUBSCRIBE.equals(accessor.getCommand()) && destination != null) {
             if (destination.startsWith("/user/") && accessor.getUser() == null) {

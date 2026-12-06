@@ -105,7 +105,7 @@ class AuctionLifecycleServiceTest {
         scheduled.setEndAt(now.plusSeconds(3600));
 
         when(auctionRepository.findByStatusAndStartAtLessThanEqual("SCHEDULED", now)).thenReturn(List.of(scheduled));
-        when(auctionRepository.findById(10L)).thenReturn(Optional.of(scheduled));
+        when(auctionRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(scheduled));
 
         int count = lifecycleService.activateScheduledAuctions(now);
 
@@ -158,9 +158,10 @@ class AuctionLifecycleServiceTest {
         when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
         when(rLock.tryLock(2, 10, TimeUnit.SECONDS)).thenReturn(true);
         when(rLock.isHeldByCurrentThread()).thenReturn(true);
-        when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
-        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID"))
-            .thenReturn(Optional.of(winningBid));
+        when(auctionRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(auction));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(1L, "VALID")).thenReturn(
+            Optional.of(winningBid)
+        );
         when(auctionResultRepository.existsById(1L)).thenReturn(false);
         when(auctionOrderRepository.existsByAuctionId(1L)).thenReturn(false);
         when(productRepository.findById(20L)).thenReturn(Optional.of(product));
@@ -228,9 +229,8 @@ class AuctionLifecycleServiceTest {
         when(redissonClient.getLock("lock:auction:2")).thenReturn(rLock);
         when(rLock.tryLock(2, 10, TimeUnit.SECONDS)).thenReturn(true);
         when(rLock.isHeldByCurrentThread()).thenReturn(true);
-        when(auctionRepository.findById(2L)).thenReturn(Optional.of(auction));
-        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(2L, "VALID"))
-            .thenReturn(Optional.of(lowBid));
+        when(auctionRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(auction));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(2L, "VALID")).thenReturn(Optional.of(lowBid));
         when(walletRepository.findByUserIdForUpdate(105L)).thenReturn(Optional.of(wallet));
         when(auctionResultRepository.existsById(2L)).thenReturn(false);
         when(productRepository.findById(30L)).thenReturn(Optional.empty());
@@ -256,5 +256,57 @@ class AuctionLifecycleServiceTest {
             .containsEntry("winningBidId", null)
             .containsEntry("winningPrice", null)
             .containsEntry("winnerId", null);
+    }
+
+    @Test
+    void closeExpiredAuctions_oneAuctionFails_othersStillClosedAndNotifyFailureDoesNotUndoClose() throws Exception {
+        Instant now = Instant.now();
+        Auction broken = new Auction();
+        broken.setId(3L);
+        broken.setStatus("ACTIVE");
+        broken.setEndAt(now.minusSeconds(1));
+
+        Auction ok = new Auction();
+        ok.setId(4L);
+        ok.setProductId(40L);
+        ok.setStatus("ACTIVE");
+        ok.setEndAt(now.minusSeconds(1));
+
+        Bid bid = new Bid();
+        bid.setId(77L);
+        bid.setAuctionId(4L);
+        bid.setBidderId(101L);
+        bid.setBidAmount(new BigDecimal("2000000"));
+        bid.setValidityStatus("VALID");
+
+        when(auctionRepository.findByStatusAndEndAtLessThanEqual("ACTIVE", now)).thenReturn(List.of(broken, ok));
+        when(redissonClient.getLock(anyString())).thenReturn(rLock);
+        when(rLock.tryLock(2, 10, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.isHeldByCurrentThread()).thenReturn(true);
+        when(auctionRepository.findByIdForUpdate(3L)).thenThrow(new IllegalStateException("DB error"));
+        when(auctionRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(ok));
+        when(bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(4L, "VALID")).thenReturn(Optional.of(bid));
+        when(auctionResultRepository.existsById(4L)).thenReturn(false);
+        when(auctionOrderRepository.existsByAuctionId(4L)).thenReturn(false);
+        when(productRepository.findById(40L)).thenReturn(Optional.empty());
+        when(notificationService.notify(eq(101L), eq("AUCTION_WON"), anyString())).thenThrow(new IllegalStateException("notify failed"));
+
+        int closed = lifecycleService.closeExpiredAuctions(now);
+
+        assertThat(closed).isEqualTo(1);
+        assertThat(ok.getStatus()).isEqualTo("FINISHED");
+        verify(auctionOrderRepository).save(any(AuctionOrder.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/auction/4"), any(Object.class));
+        verify(rLock, times(2)).unlock();
+    }
+
+    @Test
+    void processAuctionLifecycle_activationFailure_doesNotSkipClosing() {
+        when(auctionRepository.findByStatusAndStartAtLessThanEqual(eq("SCHEDULED"), any())).thenThrow(new IllegalStateException("boom"));
+        when(auctionRepository.findByStatusAndEndAtLessThanEqual(eq("ACTIVE"), any())).thenReturn(List.of());
+
+        lifecycleService.processAuctionLifecycle();
+
+        verify(auctionRepository).findByStatusAndEndAtLessThanEqual(eq("ACTIVE"), any());
     }
 }

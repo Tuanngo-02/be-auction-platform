@@ -91,6 +91,9 @@ public class PersonalRecommendationService {
     /** Một phiên trong lịch sử sau khi gộp. */
     record HistoryItem(Long auctionId, double weight, Instant lastAt) {}
 
+    /** Phiên ACTIVE + sản phẩm của chúng, nạp MỘT lần mỗi request rồi dùng chung cho danh sách chính và khám phá. */
+    record ActivePool(List<Auction> auctions, Map<Long, Product> products) {}
+
     private final UserRepository userRepository;
     private final PersonalRecommendationRepository personalRepository;
     private final AuctionRepository auctionRepository;
@@ -154,7 +157,8 @@ public class PersonalRecommendationService {
             return new ForYouResult(SOURCE_POPULAR, markPersonal(popularFill(List.of(), excluded, size)));
         }
 
-        List<Map<String, Object>> items = new ArrayList<>(rankCandidates(profile, cfg, excluded, size));
+        ActivePool pool = activePool();
+        List<Map<String, Object>> items = new ArrayList<>(rankCandidates(profile, cfg, excluded, size, pool));
         if (items.size() < size) {
             items.addAll(popularFill(items, excluded, size - items.size()));
         }
@@ -172,7 +176,7 @@ public class PersonalRecommendationService {
                 blocked.add(id);
             }
         });
-        List<Map<String, Object>> explore = pickExplore(profile, affinityCfg, blocked, positions.size());
+        List<Map<String, Object>> explore = pickExplore(profile, affinityCfg, blocked, positions.size(), pool);
         return new ForYouResult(profile.source(), mergeExplore(items, explore, positions, size));
     }
 
@@ -192,10 +196,16 @@ public class PersonalRecommendationService {
     }
 
     /**
-     * Phiên khám phá: ACTIVE, thuộc danh mục khám phá, chưa bị chặn; xếp theo cosine với vector sở thích,
-     * mỗi danh mục tối đa 1 phiên, lấy {@code slots} phiên.
+     * Phiên khám phá: ACTIVE, thuộc danh mục khám phá, chưa bị chặn; xếp theo cosine với vector sở thích
+     * (= dot, cùng độ đo với danh sách chính vì vector đã chuẩn hóa L2), mỗi danh mục tối đa 1 phiên, lấy {@code slots} phiên.
      */
-    List<Map<String, Object>> pickExplore(Profile profile, CategoryAffinityConfig affinityCfg, Set<Long> blocked, int slots) {
+    List<Map<String, Object>> pickExplore(
+        Profile profile,
+        CategoryAffinityConfig affinityCfg,
+        Set<Long> blocked,
+        int slots,
+        ActivePool pool
+    ) {
         List<ExploreCategory> categories = categoryAffinityService.exploreCategories(profile.categoryPref(), affinityCfg);
         if (categories.isEmpty() || slots <= 0) {
             return List.of();
@@ -203,11 +213,12 @@ public class PersonalRecommendationService {
         Map<Long, ExploreCategory> byId = new HashMap<>();
         categories.forEach(c -> byId.put(c.categoryId(), c));
 
-        List<Auction> candidates = activeAuctions()
+        List<Auction> candidates = pool
+            .auctions()
             .stream()
             .filter(a -> !blocked.contains(a.getId()))
             .toList();
-        Map<Long, Product> products = productsOf(candidates);
+        Map<Long, Product> products = pool.products();
         Map<Long, Double> cosine = new HashMap<>();
         List<Auction> scored = new ArrayList<>();
         for (Auction a : candidates) {
@@ -219,11 +230,7 @@ public class PersonalRecommendationService {
             if (vec == null || vec.length != profile.vector().length) {
                 continue;
             }
-            double norm = Math.sqrt(ProductVectorCache.dot(vec, vec));
-            if (norm <= 0) {
-                continue;
-            }
-            cosine.put(a.getId(), ProductVectorCache.dot(profile.vector(), vec) / norm);
+            cosine.put(a.getId(), ProductVectorCache.dot(profile.vector(), vec));
             scored.add(a);
         }
         scored.sort(
@@ -480,23 +487,25 @@ public class PersonalRecommendationService {
 
     // ------------------------------------------------------------------ Chấm điểm
 
-    /** Phiên ACTIVE chưa hết giờ. */
-    private List<Auction> activeAuctions() {
+    /** Phiên ACTIVE chưa hết giờ kèm sản phẩm (một truy vấn phiên + một truy vấn sản phẩm). */
+    ActivePool activePool() {
         Instant now = clock.instant();
         Specification<Auction> spec = (root, query, cb) ->
             cb.and(cb.equal(root.get("status"), "ACTIVE"), cb.greaterThan(root.get("endAt"), now));
-        return auctionRepository.findAll(spec);
+        List<Auction> auctions = auctionRepository.findAll(spec);
+        return new ActivePool(auctions, productsOf(auctions));
     }
 
-    List<Map<String, Object>> rankCandidates(Profile profile, PersonalConfig cfg, Set<Long> excluded, int size) {
-        List<Auction> candidates = activeAuctions()
+    List<Map<String, Object>> rankCandidates(Profile profile, PersonalConfig cfg, Set<Long> excluded, int size, ActivePool pool) {
+        List<Auction> candidates = pool
+            .auctions()
             .stream()
             .filter(a -> !excluded.contains(a.getId()))
             .toList();
         if (candidates.isEmpty()) {
             return List.of();
         }
-        Map<Long, Product> products = productsOf(candidates);
+        Map<Long, Product> products = pool.products();
         boolean usePrice = cfg.weightPrice() > 0 && profile.priceMu() != null && profile.priceSigma() != null;
         Map<Long, Double> prices = usePrice ? currentPrices(candidates) : Map.of();
         Map<Long, Double> scores = new HashMap<>();
@@ -529,8 +538,14 @@ public class PersonalRecommendationService {
                 .thenComparing(Auction::getId, Comparator.naturalOrder())
         );
         int poolSize = Math.max(cfg.diversityPoolSize(), size);
-        List<Auction> pool = scored.size() > poolSize ? scored.subList(0, poolSize) : scored;
-        List<Auction> top = MmrReranker.rerank(pool, a -> scores.get(a.getId()), a -> vectors.get(a.getId()), size, cfg.diversityLambda());
+        List<Auction> mmrPool = scored.size() > poolSize ? scored.subList(0, poolSize) : scored;
+        List<Auction> top = MmrReranker.rerank(
+            mmrPool,
+            a -> scores.get(a.getId()),
+            a -> vectors.get(a.getId()),
+            size,
+            cfg.diversityLambda()
+        );
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> raw : publicAuctionService.buildAuctionCards(top)) {
             Map<String, Object> card = new LinkedHashMap<>(raw);

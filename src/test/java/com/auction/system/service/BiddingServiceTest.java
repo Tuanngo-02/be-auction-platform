@@ -243,4 +243,55 @@ class BiddingServiceTest {
         verify(messagingTemplate).convertAndSendToUser(eq("bidder@auctionhub.vn"), eq("/queue/errors"), any(Object.class));
         verify(rLock).unlock();
     }
+
+    @Test
+    void confirmDeposit_locksWalletBeforeAlreadyDepositedCheckAndRoundsUpLikeDepositService() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "bidder@auctionhub.vn",
+                "x",
+                java.util.List.of()
+            )
+        );
+        try {
+            User bidder = new User();
+            bidder.setId(4L);
+            bidder.setLogin("bidder@auctionhub.vn");
+
+            Auction auction = new Auction();
+            auction.setId(1L);
+            auction.setProductId(10L);
+            auction.setStatus("SCHEDULED");
+            // 10% của 1.000.005 = 100.000,5 -> làm tròn LÊN thành 100.001 (cùng công thức AuctionDepositService).
+            auction.setStartingPrice(new BigDecimal("1000005"));
+
+            AuctionParticipation participation = new AuctionParticipation();
+            participation.setAuctionId(1L);
+            participation.setBidderId(4L);
+            participation.setEligibilityStatus("PENDING_DEPOSIT");
+
+            Wallet wallet = new Wallet();
+            wallet.setId(40L);
+            wallet.setUserId(4L);
+            wallet.setCoinBalance(new BigDecimal("500000"));
+
+            when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
+            when(auctionRepository.findById(1L)).thenReturn(Optional.of(auction));
+            when(productRepository.findById(10L)).thenReturn(Optional.empty());
+            when(participationRepository.findByAuctionIdAndBidderId(1L, 4L)).thenReturn(Optional.of(participation));
+            when(walletRepository.findByUserIdForUpdate(4L)).thenReturn(Optional.of(wallet));
+            when(depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L)).thenReturn(Optional.empty());
+            when(depositRepository.save(any(Deposit.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            biddingService.confirmDeposit(1L, null);
+
+            org.mockito.InOrder inOrder = inOrder(walletRepository, depositRepository);
+            inOrder.verify(walletRepository).findByUserIdForUpdate(4L);
+            inOrder.verify(depositRepository).findTopByAuctionIdAndBidderIdOrderByIdDesc(1L, 4L);
+            assertThat(wallet.getCoinBalance()).isEqualByComparingTo("399999");
+            assertThat(participation.getEligibilityStatus()).isEqualTo("ELIGIBLE");
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
 }

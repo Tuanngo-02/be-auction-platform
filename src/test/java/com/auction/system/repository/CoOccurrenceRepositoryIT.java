@@ -77,6 +77,28 @@ class CoOccurrenceRepositoryIT {
     }
 
     @Test
+    void singleAuctionQueryMatchesBatchQuery() {
+        // Bản truy vấn một phiên (lọc người dùng từ đầu) phải cho đúng kết quả của job nền lọc theo phiên đó.
+        for (int maxItems : new int[] { 1, 2, 50 }) {
+            List<CoOccurrence> all = repository.findCoOccurrences(null, since, WINDOW_24H, 1, maxItems);
+            for (Long id : SEED_AUCTIONS) {
+                List<CoOccurrence> expected = all
+                    .stream()
+                    .filter(r -> r.auctionId().equals(id))
+                    .toList();
+                List<CoOccurrence> actual = repository.findCoOccurrences(id, since, WINDOW_24H, 1, maxItems);
+                assertThat(actual).as("auction %d, maxItemsPerUser %d", id, maxItems).hasSameSizeAs(expected);
+                for (int i = 0; i < expected.size(); i++) {
+                    assertThat(actual.get(i).otherAuctionId()).isEqualTo(expected.get(i).otherAuctionId());
+                    assertThat(actual.get(i).coUsers()).isEqualTo(expected.get(i).coUsers());
+                    assertThat(actual.get(i).interestedUsers()).isEqualTo(expected.get(i).interestedUsers());
+                    assertThat(actual.get(i).sim()).isCloseTo(expected.get(i).sim(), within(1e-9));
+                }
+            }
+        }
+    }
+
+    @Test
     void auctionNoLongerActiveIsExcluded() {
         jdbcTemplate.update("UPDATE auction SET status = 'FINISHED' WHERE id = ?", B);
 

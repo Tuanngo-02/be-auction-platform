@@ -16,16 +16,23 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * Không đặt @Transactional ở mức lớp: {@link #createProduct} và {@link #updateProduct} cố ý chạy ngoài transaction để
+ * lời gọi HTTP tới dịch vụ AI không giữ kết nối/transaction DB; các phương thức còn lại khai báo transaction riêng.
+ */
 @Service
-@Transactional
 public class SellerProductService {
 
     private static final String ENTITY_NAME = "product";
     private static final int MIN_INFO_LENGTH = 5;
     private static final int MAX_INFO_LENGTH = 2000;
     private static final int MAX_IMAGE_URL_LENGTH = 512;
+    /** Khớp giới hạn MAX_IMAGES = 10 của form tạo/sửa sản phẩm ở FE. */
+    static final int MAX_IMAGES_PER_PRODUCT = 10;
     private static final Set<String> EDITABLE_STATUSES = Set.of("DRAFT", "PENDING", "REJECTED", "WAITING_SUPPLEMENT", "AI_CHECKING");
     /** DRAFT: "Lưu nháp sản phẩm" — gửi kiểm duyệt bằng API resubmit. */
     private static final Set<String> RESUBMITTABLE_STATUSES = Set.of("DRAFT", "REJECTED", "WAITING_SUPPLEMENT");
@@ -40,6 +47,8 @@ public class SellerProductService {
     private final UserRepository userRepository;
     private final AiImageCheckService aiImageCheckService;
     private final AutoAuctionService autoAuctionService;
+    /** Dùng để ghi DB trong transaction ngắn, tách khỏi các lời gọi HTTP chặn tới dịch vụ AI. */
+    private final TransactionTemplate transactionTemplate;
 
     public SellerProductService(
         ProductRepository productRepository,
@@ -50,8 +59,10 @@ public class SellerProductService {
         AuctionRepository auctionRepository,
         UserRepository userRepository,
         AiImageCheckService aiImageCheckService,
-        AutoAuctionService autoAuctionService
+        AutoAuctionService autoAuctionService,
+        PlatformTransactionManager transactionManager
     ) {
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.productImageRepository = productImageRepository;
@@ -149,39 +160,49 @@ public class SellerProductService {
         return new PageResponseDTO<>(items, productPage.getTotalElements(), safePage, safeSize);
     }
 
+    /**
+     * Không bọc cả phương thức trong transaction: kiểm tra AI (HTTP chặn) chạy trước, sau đó mới ghi DB trong một
+     * transaction ngắn. Nếu AI từ chối ảnh hoặc không khả dụng thì không có gì được lưu (giống hành vi rollback cũ).
+     */
     public SellerProductStatusDTO createProduct(SellerProductRequestDTO req) {
         User seller = getCurrentSeller();
         String trimmedInfo = resolveProductInformation(req);
         validateCategoryExists(req.getCategoryId());
         ProductCondition condition = validateCondition(req.getCondition());
         List<String> normalizedUrls = validateImageUrls(req.getImageUrls());
+        validateImageCount(0, normalizedUrls.size());
         boolean draft = Boolean.TRUE.equals(req.getSaveAsDraft());
         if (!draft && normalizedUrls.isEmpty()) {
             throw new BadRequestServiceException("Cần ít nhất 1 ảnh thực tế để gửi thẩm định", ENTITY_NAME, "imagerequired");
         }
 
-        Product product = new Product();
-        product.setSellerId(seller.getId());
-        product.setCategoryId(req.getCategoryId());
-        product.setProductInformation(trimmedInfo);
-        product.setCondition(condition.name());
-        product.setApprovalStatus("PENDING");
-        product.setCreatedAt(Instant.now());
-        Product savedProduct = productRepository.save(product);
+        // Gọi dịch vụ AI ngoài transaction
+        List<Boolean> aiResults = predictImages(normalizedUrls);
 
-        List<ProductImage> savedImages = saveNewImagesAndAnalyze(savedProduct.getId(), normalizedUrls);
-        if (draft) {
-            savedProduct.setApprovalStatus(STATUS_DRAFT);
-            savedProduct = productRepository.save(savedProduct);
-        } else if (!savedImages.isEmpty()) {
-            Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(savedImages);
-            String aiStatus = aiImageCheckService.computeAiCheckStatus(savedImages, latestAnalyses);
-            applyApprovalStatusFromAiCheck(savedProduct, aiStatus);
-            savedProduct = productRepository.save(savedProduct);
-        }
-        autoAuctionService.apply(savedProduct.getId(), req.getAutoAuction());
+        return transactionTemplate.execute(txStatus -> {
+            Product product = new Product();
+            product.setSellerId(seller.getId());
+            product.setCategoryId(req.getCategoryId());
+            product.setProductInformation(trimmedInfo);
+            product.setCondition(condition.name());
+            product.setApprovalStatus("PENDING");
+            product.setCreatedAt(Instant.now());
+            Product savedProduct = productRepository.save(product);
 
-        return new SellerProductStatusDTO(savedProduct.getId(), savedProduct.getApprovalStatus());
+            List<ProductImage> savedImages = saveNewImagesWithAnalyses(savedProduct.getId(), normalizedUrls, aiResults);
+            if (draft) {
+                savedProduct.setApprovalStatus(STATUS_DRAFT);
+                savedProduct = productRepository.save(savedProduct);
+            } else if (!savedImages.isEmpty()) {
+                Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(savedImages);
+                String aiStatus = aiImageCheckService.computeAiCheckStatus(savedImages, latestAnalyses);
+                applyApprovalStatusFromAiCheck(savedProduct, aiStatus);
+                savedProduct = productRepository.save(savedProduct);
+            }
+            autoAuctionService.apply(savedProduct.getId(), req.getAutoAuction());
+
+            return new SellerProductStatusDTO(savedProduct.getId(), savedProduct.getApprovalStatus());
+        });
     }
 
     @Transactional(readOnly = true)
@@ -240,50 +261,68 @@ public class SellerProductService {
         return dto;
     }
 
+    /**
+     * Kiểm tra quyền/trạng thái và gọi AI ngoài transaction; phần ghi DB chạy trong transaction ngắn, khóa dòng sản phẩm
+     * (SELECT ... FOR UPDATE) và kiểm tra lại trạng thái để tránh sửa chồng chéo với thao tác đồng thời.
+     */
     public SellerProductStatusDTO updateProduct(Long productId, SellerProductRequestDTO req) {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
-
-        if (hasLinkedAuction(productId)) {
-            throw new BadRequestServiceException("Không thể sửa sản phẩm đã gắn phiên đấu giá", ENTITY_NAME, "productlinkedauction");
-        }
-        if (!EDITABLE_STATUSES.contains(product.getApprovalStatus())) {
-            throw new BadRequestServiceException(
-                "Không thể sửa sản phẩm ở trạng thái " + product.getApprovalStatus(),
-                ENTITY_NAME,
-                "productnoteditable"
-            );
-        }
+        assertEditable(product, "Không thể sửa sản phẩm đã gắn phiên đấu giá", "Không thể sửa sản phẩm ở trạng thái ");
 
         String trimmedInfo = resolveProductInformation(req);
         validateCategoryExists(req.getCategoryId());
         ProductCondition condition = validateCondition(req.getCondition());
         List<String> normalizedUrls = validateImageUrls(req.getImageUrls());
-
-        product.setProductInformation(trimmedInfo);
-        product.setCategoryId(req.getCategoryId());
-        product.setCondition(condition.name());
-
-        saveNewImagesAndAnalyze(product.getId(), normalizedUrls);
-
-        List<ProductImage> allImages = productImageRepository.findByProductIdOrderByIdAsc(product.getId());
-        Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(allImages);
-        String aiStatus = aiImageCheckService.computeAiCheckStatus(allImages, latestAnalyses);
-        if (Boolean.TRUE.equals(req.getSaveAsDraft()) || STATUS_DRAFT.equals(product.getApprovalStatus())) {
-            // Bản nháp chỉ được gửi kiểm duyệt qua API resubmit
-            product.setApprovalStatus(STATUS_DRAFT);
-        } else {
-            applyApprovalStatusFromAiCheck(product, aiStatus);
+        if (!normalizedUrls.isEmpty()) {
+            validateImageCount(productImageRepository.findByProductIdOrderByIdAsc(productId).size(), normalizedUrls.size());
         }
 
-        Product saved = productRepository.save(product);
-        autoAuctionService.apply(saved.getId(), req.getAutoAuction());
-        return new SellerProductStatusDTO(saved.getId(), saved.getApprovalStatus());
+        // Gọi dịch vụ AI ngoài transaction
+        List<Boolean> aiResults = predictImages(normalizedUrls);
+
+        return transactionTemplate.execute(txStatus -> {
+            Product locked = getOwnedProductForUpdate(productId, seller.getId());
+            assertEditable(locked, "Không thể sửa sản phẩm đã gắn phiên đấu giá", "Không thể sửa sản phẩm ở trạng thái ");
+            if (!normalizedUrls.isEmpty()) {
+                validateImageCount(productImageRepository.findByProductIdOrderByIdAsc(productId).size(), normalizedUrls.size());
+            }
+
+            locked.setProductInformation(trimmedInfo);
+            locked.setCategoryId(req.getCategoryId());
+            locked.setCondition(condition.name());
+
+            saveNewImagesWithAnalyses(locked.getId(), normalizedUrls, aiResults);
+
+            List<ProductImage> allImages = productImageRepository.findByProductIdOrderByIdAsc(locked.getId());
+            Map<Long, ImageAnalysis> latestAnalyses = loadLatestAnalysisByImageId(allImages);
+            String aiStatus = aiImageCheckService.computeAiCheckStatus(allImages, latestAnalyses);
+            if (Boolean.TRUE.equals(req.getSaveAsDraft()) || STATUS_DRAFT.equals(locked.getApprovalStatus())) {
+                // Bản nháp chỉ được gửi kiểm duyệt qua API resubmit
+                locked.setApprovalStatus(STATUS_DRAFT);
+            } else {
+                applyApprovalStatusFromAiCheck(locked, aiStatus);
+            }
+
+            Product saved = productRepository.save(locked);
+            autoAuctionService.apply(saved.getId(), req.getAutoAuction());
+            return new SellerProductStatusDTO(saved.getId(), saved.getApprovalStatus());
+        });
     }
 
+    private void assertEditable(Product product, String linkedMessage, String statusMessagePrefix) {
+        if (hasLinkedAuction(product.getId())) {
+            throw new BadRequestServiceException(linkedMessage, ENTITY_NAME, "productlinkedauction");
+        }
+        if (!EDITABLE_STATUSES.contains(product.getApprovalStatus())) {
+            throw new BadRequestServiceException(statusMessagePrefix + product.getApprovalStatus(), ENTITY_NAME, "productnoteditable");
+        }
+    }
+
+    @Transactional
     public void deleteProductImage(Long productId, Long imageId) {
         User seller = getCurrentSeller();
-        Product product = getOwnedProduct(productId, seller.getId());
+        Product product = getOwnedProductForUpdate(productId, seller.getId());
 
         if (hasLinkedAuction(productId)) {
             throw new BadRequestServiceException(
@@ -309,6 +348,7 @@ public class SellerProductService {
         productImageRepository.delete(image);
     }
 
+    @Transactional
     public void deleteProduct(Long productId) {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
@@ -331,6 +371,7 @@ public class SellerProductService {
         productRepository.delete(product);
     }
 
+    @Transactional
     public SellerProductStatusDTO resubmitProduct(Long productId, ResubmitProductRequestDTO req) {
         User seller = getCurrentSeller();
         Product product = getOwnedProduct(productId, seller.getId());
@@ -352,17 +393,36 @@ public class SellerProductService {
         return new SellerProductStatusDTO(saved.getId(), saved.getApprovalStatus());
     }
 
-    private List<ProductImage> saveNewImagesAndAnalyze(Long productId, List<String> imageUrls) {
-        List<ProductImage> savedImages = new ArrayList<>();
+    /** Gọi AI cho từng ảnh (ngoài transaction); ném lỗi nếu ảnh bị từ chối hoặc dịch vụ AI không khả dụng. */
+    private List<Boolean> predictImages(List<String> imageUrls) {
+        List<Boolean> results = new ArrayList<>(imageUrls.size());
         for (String url : imageUrls) {
+            results.add(aiImageCheckService.predictAiGenerated(url));
+        }
+        return results;
+    }
+
+    private List<ProductImage> saveNewImagesWithAnalyses(Long productId, List<String> imageUrls, List<Boolean> aiResults) {
+        List<ProductImage> savedImages = new ArrayList<>();
+        for (int i = 0; i < imageUrls.size(); i++) {
             ProductImage image = new ProductImage();
             image.setProductId(productId);
-            image.setImageUrl(url);
+            image.setImageUrl(imageUrls.get(i));
             ProductImage savedImage = productImageRepository.save(image);
-            aiImageCheckService.analyzeImage(savedImage);
+            aiImageCheckService.saveAnalysis(savedImage.getId(), Boolean.TRUE.equals(aiResults.get(i)));
             savedImages.add(savedImage);
         }
         return savedImages;
+    }
+
+    private void validateImageCount(int existingCount, int newCount) {
+        if (existingCount + newCount > MAX_IMAGES_PER_PRODUCT) {
+            throw new BadRequestServiceException(
+                "Mỗi sản phẩm chỉ được tối đa " + MAX_IMAGES_PER_PRODUCT + " ảnh",
+                ENTITY_NAME,
+                "toomanyimages"
+            );
+        }
     }
 
     private void applyApprovalStatusFromAiCheck(Product product, String aiStatus) {
@@ -388,6 +448,17 @@ public class SellerProductService {
 
     private Product getOwnedProduct(Long productId, Long sellerId) {
         Product product = productRepository.findById(productId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm"));
+        if (!product.getSellerId().equals(sellerId)) {
+            throw new AccessDeniedException("Bạn không có quyền thao tác trên sản phẩm này");
+        }
+        return product;
+    }
+
+    /** Như {@link #getOwnedProduct} nhưng khóa dòng sản phẩm (phải gọi trong transaction). */
+    private Product getOwnedProductForUpdate(Long productId, Long sellerId) {
+        Product product = productRepository
+            .findByIdForUpdate(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm"));
         if (!product.getSellerId().equals(sellerId)) {
             throw new AccessDeniedException("Bạn không có quyền thao tác trên sản phẩm này");
         }
@@ -457,6 +528,14 @@ public class SellerProductService {
             String trimmed = url.trim();
             if (trimmed.length() > MAX_IMAGE_URL_LENGTH) {
                 throw new BadRequestServiceException("Đường dẫn ảnh vượt quá 512 ký tự", ENTITY_NAME, "imageurltoolong");
+            }
+            // Chỉ nhận URL do luồng tải ảnh của hệ thống sinh ra (/api/files/... hoặc Cloudinary của hệ thống)
+            if (!aiImageCheckService.isTrustedImageUrl(trimmed)) {
+                throw new BadRequestServiceException(
+                    "Đường dẫn ảnh không hợp lệ. Vui lòng tải ảnh lên qua hệ thống",
+                    ENTITY_NAME,
+                    "invalidimageurl"
+                );
             }
             normalized.add(trimmed);
         }

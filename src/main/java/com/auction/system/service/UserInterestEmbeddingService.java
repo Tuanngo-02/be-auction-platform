@@ -1,6 +1,7 @@
 package com.auction.system.service;
 
 import com.auction.system.config.ApplicationProperties;
+import com.auction.system.config.RecommendationAsyncConfiguration;
 import com.auction.system.domain.Category;
 import com.auction.system.domain.UserInterestEmbedding;
 import com.auction.system.repository.CategoryRepository;
@@ -22,9 +23,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -65,11 +65,13 @@ public class UserInterestEmbeddingService {
     }
 
     /**
-     * Sinh vector ngay sau khi giao dịch lưu sở thích đã commit (đồng bộ, để FE tải lại "Dành cho bạn" là có kết quả mới).
-     * Dịch vụ AI tắt / lỗi chỉ ghi log, không làm hỏng request; job định kỳ sẽ làm lại.
+     * Sinh vector sau khi giao dịch lưu sở thích đã commit, chạy nền trên {@code recommendationExecutor} để request không phải
+     * chờ HTTP (/health, /embed). Không bọc transaction: gọi HTTP khi không giữ kết nối DB; các lệnh đọc/ghi repository tự chạy
+     * trong transaction ngắn của riêng chúng (saveAll / deleteAllById).
+     * Dịch vụ AI tắt / lỗi / executor đầy chỉ ghi log; job định kỳ sẽ làm lại.
      */
+    @Async(RecommendationAsyncConfiguration.RECOMMENDATION_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInterestsChanged(InterestsChangedEvent event) {
         if (!props.isEnabled()) {
             return;
@@ -89,6 +91,8 @@ public class UserInterestEmbeddingService {
     /**
      * Sinh lại vector cho người dùng thiếu vector, đổi nội dung (source_hash) hoặc đổi mô hình.
      *
+     * Không chạy trong transaction bao ngoài: HTTP /embed không giữ kết nối DB.
+     *
      * @param userIds null = mọi người dùng có sở thích
      */
     int syncUsers(String model, List<Long> userIds) {
@@ -100,8 +104,14 @@ public class UserInterestEmbeddingService {
         for (Map.Entry<Long, String> row : loadInterests(userIds).entrySet()) {
             buildText(row.getKey(), InterestsCodec.decode(row.getValue()), categoryNames).ifPresent(texts::add);
         }
-        Map<Long, EmbeddingStateProjection> states = embeddingRepository
-            .findAllStates()
+        // Đồng bộ vài người dùng (sự kiện lưu sở thích): chỉ đọc trạng thái của họ, không nạp toàn bảng.
+        List<EmbeddingStateProjection> stateRows =
+            userIds == null
+                ? embeddingRepository.findAllStates()
+                : userIds.isEmpty()
+                  ? List.of()
+                  : embeddingRepository.findStatesByUserIds(userIds);
+        Map<Long, EmbeddingStateProjection> states = stateRows
             .stream()
             .collect(Collectors.toMap(EmbeddingStateProjection::getUserId, Function.identity()));
         // Người dùng đã bỏ qua / không còn sở thích hợp lệ: không giữ vector cũ.

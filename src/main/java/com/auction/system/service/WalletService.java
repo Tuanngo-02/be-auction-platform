@@ -8,6 +8,8 @@ import com.auction.system.service.dto.SepayWebhookDTO;
 import com.auction.system.service.payment.PaymentGateway;
 import com.auction.system.service.payment.SandboxPaymentGateway;
 import com.auction.system.service.payment.SepayPaymentGateway;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -117,6 +119,9 @@ public class WalletService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final Map<String, PaymentGateway> gateways;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public WalletService(
         WalletRepository walletRepository,
@@ -249,7 +254,7 @@ public class WalletService {
         WalletTransaction tx = transactionRepository
             .findByReferenceCodeForUpdate(referenceCode)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giao dịch nạp tiền"));
-        Wallet wallet = walletRepository.findByUserIdForUpdate(user.getId()).orElseThrow(() -> new AccessDeniedException("Không có quyền"));
+        Wallet wallet = lockExistingWalletByUserId(user.getId()).orElseThrow(() -> new AccessDeniedException("Không có quyền"));
         if (!TYPE_TOPUP.equals(tx.getTransactionType()) || !wallet.getId().equals(tx.getWalletId())) {
             throw new ResourceNotFoundException("Không tìm thấy giao dịch nạp tiền");
         }
@@ -319,8 +324,9 @@ public class WalletService {
             LOG.info("SePay webhook id={} for top-up {} already {}, nothing credited", payload.id(), code, tx.getStatus());
             return false;
         }
-        Long userId = walletRepository.findById(tx.getWalletId()).map(Wallet::getUserId).orElse(null);
-        Wallet wallet = userId == null ? null : walletRepository.findByUserIdForUpdate(userId).orElse(null);
+        // Khóa ví trực tiếp theo id (không nạp ví trước bằng findById, tránh nhận bản cache cũ trong persistence context).
+        Wallet wallet = lockWalletById(tx.getWalletId()).orElse(null);
+        Long userId = wallet != null ? wallet.getUserId() : null;
         if (wallet == null) {
             LOG.error("SePay webhook id={}: wallet {} of top-up {} not found", payload.id(), tx.getWalletId(), code);
             return false;
@@ -525,8 +531,14 @@ public class WalletService {
     @Transactional
     public Map<String, Object> cancelWithdrawal(Long withdrawalId) {
         User user = getCurrentUser();
-        Wallet wallet = lockWallet(user.getId());
-        WithdrawalRequest request = findOwnWithdrawal(withdrawalId, user.getId());
+        // Thứ tự khóa thống nhất với FinanceAdminService.processWithdrawalRequest: yêu cầu rút trước, ví sau (tránh deadlock).
+        // Trạng thái PENDING được kiểm tra lại sau khi đã khóa, nên hủy và duyệt/từ chối đồng thời không thể cùng hoàn tiền.
+        WithdrawalRequest request = withdrawalRepository
+            .findByIdForUpdate(withdrawalId)
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy yêu cầu rút"));
+        Wallet wallet = lockWalletById(request.getWalletId())
+            .filter(w -> user.getId().equals(w.getUserId()))
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy yêu cầu rút"));
         if (!WITHDRAWAL_PENDING.equals(request.getStatus())) {
             throw bad("Chỉ hủy được yêu cầu rút đang chờ xử lý", "withdrawalnotpending");
         }
@@ -748,11 +760,40 @@ public class WalletService {
         });
     }
 
-    /** Khóa dòng ví (SELECT … FOR UPDATE) trước khi thay đổi số dư; tạo ví nếu chưa có. */
+    /**
+     * Khóa dòng ví (SELECT … FOR UPDATE) trước khi thay đổi số dư; tạo ví nếu chưa có.
+     * Luôn trả về trạng thái mới nhất của ví (xem {@link #refreshLocked}).
+     */
     @Transactional
     Wallet lockWallet(Long userId) {
-        getOrCreateWallet(userId);
-        return walletRepository.findByUserIdForUpdate(userId).orElseThrow();
+        return lockExistingWalletByUserId(userId).orElseGet(() -> {
+            getOrCreateWallet(userId);
+            return lockExistingWalletByUserId(userId).orElseThrow();
+        });
+    }
+
+    /** Khóa ví theo userId nếu đã tồn tại (không tạo mới), trả về trạng thái mới nhất. */
+    Optional<Wallet> lockExistingWalletByUserId(Long userId) {
+        return walletRepository.findByUserIdForUpdate(userId).map(this::refreshLocked);
+    }
+
+    /** Khóa ví theo id, trả về trạng thái mới nhất. */
+    Optional<Wallet> lockWalletById(Long walletId) {
+        return walletRepository.findByIdForUpdate(walletId).map(this::refreshLocked);
+    }
+
+    /**
+     * Nếu ví đã được nạp trước đó trong cùng persistence context (vd. qua findByUserId/getOrCreateWallet), Hibernate trả lại
+     * đúng instance cũ dù câu SELECT … FOR UPDATE đã chạy, nên số dư có thể là bản cũ. Sau khi đã giữ khóa dòng,
+     * refresh để nạp lại số dư mới nhất từ DB trước khi cộng/trừ.
+     */
+    private Wallet refreshLocked(Wallet wallet) {
+        if (entityManager != null && entityManager.contains(wallet)) {
+            // Ghi các thay đổi đang chờ trước (nếu có) để refresh không làm mất chúng.
+            entityManager.flush();
+            entityManager.refresh(wallet);
+        }
+        return wallet;
     }
 
     void notifyQuietly(Long userId, String content) {

@@ -64,7 +64,6 @@ public class SecurityConfiguration {
             .authorizeHttpRequests(authz ->
                 // prettier-ignore
                 authz
-                    .requestMatchers(HttpMethod.POST, "/api/authenticate").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/authenticate").permitAll()
                     .requestMatchers("/api/auth/logout").authenticated()
                     .requestMatchers("/api/auth/**").permitAll()
@@ -79,10 +78,6 @@ public class SecurityConfiguration {
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
                     .requestMatchers("/ws/**", "/ws-sockjs/**").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/payment-gateway/sepay/webhook").permitAll()
-                    .requestMatchers("/api/register").permitAll()
-                    .requestMatchers("/api/activate").permitAll()
-                    .requestMatchers("/api/account/reset-password/init").permitAll()
-                    .requestMatchers("/api/account/reset-password/finish").permitAll()
                     .requestMatchers("/api/admin/auction/**").hasAnyAuthority(AuthoritiesConstants.SUPER_ADMIN, AuthoritiesConstants.SYSTEM_ADMIN, AuthoritiesConstants.AUCTION_ADMIN)
                     .requestMatchers("/api/admin/finance/**").hasAnyAuthority(AuthoritiesConstants.SUPER_ADMIN, AuthoritiesConstants.SYSTEM_ADMIN, AuthoritiesConstants.FINANCE_ADMIN)
                     .requestMatchers("/api/admin/support/**").hasAnyAuthority(AuthoritiesConstants.SUPER_ADMIN, AuthoritiesConstants.SYSTEM_ADMIN, AuthoritiesConstants.SUPPORT_ADMIN)

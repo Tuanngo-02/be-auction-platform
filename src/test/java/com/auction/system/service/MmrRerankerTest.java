@@ -61,6 +61,20 @@ class MmrRerankerTest {
     }
 
     @Test
+    void nonFiniteRelevanceDoesNotBreakRerank() {
+        List<Item> pool = List.of(
+            new Item("A", Double.NaN, unit(1f, 0f)),
+            new Item("B", 0.8, unit(0f, 1f)),
+            new Item("C", Double.POSITIVE_INFINITY, unit(1f, 1f))
+        );
+
+        List<Item> top = MmrReranker.rerank(pool, Item::rel, Item::vec, 3, 0.7);
+
+        assertThat(ids(top)).hasSize(3).containsExactlyInAnyOrder("A", "B", "C");
+        assertThat(ids(top).get(0)).isEqualTo("B");
+    }
+
+    @Test
     void poolSmallerThanKReturnsEverything() {
         List<Item> pool = seikoPool().subList(8, 11);
 

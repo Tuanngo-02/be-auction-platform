@@ -14,9 +14,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.redisson.api.RBucket;
+import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
 import org.slf4j.Logger;
@@ -41,6 +43,13 @@ public class AlsoInterestedService {
 
     public static final String KEY_PREFIX = "cf:also:";
     public static final Duration CACHE_TTL = Duration.ofMinutes(30);
+    /** Phiên chưa có cặp nào: cache kết quả rỗng ngắn hạn để không chạy lại truy vấn CF mỗi request, nhưng sớm thấy cặp mới. */
+    public static final Duration EMPTY_CACHE_TTL = Duration.ofMinutes(5);
+    static final String LOCK_PREFIX = "cf:also:lock:";
+    /** Thời gian chờ request khác đang tính cùng phiên (single-flight). */
+    private static final long LOCK_WAIT_MS = 5_000;
+    /** Tự nhả khóa nếu instance đang tính bị treo/chết. */
+    private static final long LOCK_LEASE_MS = 30_000;
 
     private static final Logger LOG = LoggerFactory.getLogger(AlsoInterestedService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -119,8 +128,7 @@ public class AlsoInterestedService {
 
         CachedResult cached = readCache(auctionId);
         if (cached == null) {
-            cached = computeOne(auctionId, cfg, now);
-            writeCache(auctionId, cached);
+            cached = computeOnMiss(auctionId, cfg, now);
         }
 
         if (cached.n() < cfg.minInteractions() || cached.items().isEmpty()) {
@@ -173,6 +181,50 @@ public class AlsoInterestedService {
 
     static String cacheKey(Long auctionId) {
         return KEY_PREFIX + auctionId;
+    }
+
+    /**
+     * Cache trống: chỉ một request (trên mọi instance) được tính cho phiên này nhờ khóa Redisson; các request khác chờ rồi đọc
+     * lại cache. Hết thời gian chờ mà vẫn chưa có cache thì trả kết quả rỗng (FE ẩn mục), không chạy truy vấn thêm.
+     * Redis lỗi khi lấy khóa thì tính trực tiếp như cũ.
+     */
+    private CachedResult computeOnMiss(Long auctionId, CfConfig cfg, Instant now) {
+        RLock lock;
+        boolean locked;
+        try {
+            lock = redissonClient.getLock(LOCK_PREFIX + auctionId);
+            locked = lock.tryLock(LOCK_WAIT_MS, LOCK_LEASE_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new CachedResult(0, List.of());
+        } catch (RuntimeException e) {
+            LOG.warn("Không lấy được khóa {}: {}", LOCK_PREFIX + auctionId, e.getMessage());
+            CachedResult result = computeOne(auctionId, cfg, now);
+            writeCache(auctionId, result);
+            return result;
+        }
+        if (!locked) {
+            CachedResult again = readCache(auctionId);
+            return again != null ? again : new CachedResult(0, List.of());
+        }
+        try {
+            // Request khác có thể vừa tính xong trong lúc chờ khóa.
+            CachedResult again = readCache(auctionId);
+            if (again != null) {
+                return again;
+            }
+            CachedResult result = computeOne(auctionId, cfg, now);
+            writeCache(auctionId, result);
+            return result;
+        } finally {
+            try {
+                if (lock.isHeldByCurrentThread()) {
+                    lock.unlock();
+                }
+            } catch (RuntimeException e) {
+                LOG.debug("Không nhả được khóa {}: {}", LOCK_PREFIX + auctionId, e.getMessage());
+            }
+        }
     }
 
     private List<CoOccurrence> query(Long auctionId, CfConfig cfg, Instant now) {
@@ -236,7 +288,7 @@ public class AlsoInterestedService {
         try {
             String json = MAPPER.writeValueAsString(result);
             RBucket<String> bucket = redissonClient.getBucket(cacheKey(auctionId), StringCodec.INSTANCE);
-            bucket.set(json, CACHE_TTL);
+            bucket.set(json, result.items().isEmpty() ? EMPTY_CACHE_TTL : CACHE_TTL);
         } catch (JsonProcessingException | RuntimeException e) {
             LOG.warn("Không ghi được cache {}: {}", cacheKey(auctionId), e.getMessage());
         }

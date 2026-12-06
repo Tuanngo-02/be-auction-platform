@@ -162,15 +162,8 @@ public class BiddingService {
         if ("CANCELLED".equalsIgnoreCase(participation.getEligibilityStatus())) {
             throw new BadRequestServiceException("Đăng ký tham gia đã bị hủy", ENTITY_NAME, "registrationcancelled");
         }
-        Optional<Deposit> existingDeposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
-        if (existingDeposit.isPresent() && "LOCKED".equalsIgnoreCase(existingDeposit.get().getStatus())) {
-            throw new BadRequestServiceException("Bạn đã đặt cọc cho phiên đấu giá này", ENTITY_NAME, "alreadydeposited");
-        }
-
-        BigDecimal requiredDeposit = auction
-            .getStartingPrice()
-            .multiply(new BigDecimal("0.10"))
-            .setScale(0, java.math.RoundingMode.HALF_UP);
+        // Dùng chung công thức với AuctionDepositService (làm tròn lên) để số cọc hiển thị và số cọc bị khóa luôn khớp.
+        BigDecimal requiredDeposit = AuctionDepositService.requiredDeposit(auction);
         if (amount != null && amount.compareTo(requiredDeposit) != 0) {
             throw new BadRequestServiceException(
                 "Số tiền đặt cọc phải bằng 10% giá khởi điểm (" + requiredDeposit + " VNĐ)",
@@ -180,9 +173,16 @@ public class BiddingService {
         }
         BigDecimal depositAmount = requiredDeposit;
 
+        // Khóa ví (FOR UPDATE) TRƯỚC khi kiểm tra "đã cọc": hai request song song của cùng người dùng chạy tuần tự,
+        // request sau đọc lại được khoản cọc request trước vừa commit và bị từ chối, không khóa cọc hai lần.
         Wallet wallet = walletRepository
             .findByUserIdForUpdate(bidder.getId())
             .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
+
+        Optional<Deposit> existingDeposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
+        if (existingDeposit.isPresent() && "LOCKED".equalsIgnoreCase(existingDeposit.get().getStatus())) {
+            throw new BadRequestServiceException("Bạn đã đặt cọc cho phiên đấu giá này", ENTITY_NAME, "alreadydeposited");
+        }
 
         if (wallet.getCoinBalance().compareTo(depositAmount) < 0) {
             throw new BadRequestServiceException("Số dư ví không đủ để đặt cọc", ENTITY_NAME, "insufficientbalance");
@@ -320,37 +320,67 @@ public class BiddingService {
             ? Map.of()
             : bidRepository.findAllById(winningBidIds).stream().collect(Collectors.toMap(Bid::getId, Function.identity()));
 
-        List<Map<String, Object>> response = new ArrayList<>();
-        for (Long auctionId : auctionIds) {
-            AuctionResult result = resultsByAuction.get(auctionId);
-            if (result == null) {
-                continue;
+        // Nạp theo lô (tránh N+1): phiên, sản phẩm, ảnh, người bán, đơn hàng, thanh toán, cọc.
+        List<Long> resultAuctionIds = auctionIds.stream().filter(resultsByAuction::containsKey).toList();
+        if (resultAuctionIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Auction> auctionsById = auctionRepository
+            .findAllById(resultAuctionIds)
+            .stream()
+            .collect(Collectors.toMap(Auction::getId, Function.identity()));
+        List<Long> productIds = auctionsById.values().stream().map(Auction::getProductId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, Product> productsById = productIds.isEmpty()
+            ? Map.of()
+            : productRepository.findAllById(productIds).stream().collect(Collectors.toMap(Product::getId, Function.identity()));
+        Map<Long, String> firstImageByProduct = new HashMap<>();
+        if (!productIds.isEmpty()) {
+            for (ProductImage img : productImageRepository.findByProductIdInOrderByIdAsc(productIds)) {
+                firstImageByProduct.putIfAbsent(img.getProductId(), img.getImageUrl());
             }
+        }
+        List<Long> sellerIds = productsById.values().stream().map(Product::getSellerId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> sellerNames = new HashMap<>();
+        if (!sellerIds.isEmpty()) {
+            for (User u : userRepository.findAllById(sellerIds)) {
+                sellerNames.put(u.getId(), org.apache.commons.lang3.StringUtils.defaultIfBlank(u.getFullName(), u.getLogin()));
+            }
+        }
+        Map<Long, AuctionOrder> ordersByAuction = new HashMap<>();
+        for (AuctionOrder o : auctionOrderRepository.findAll(
+            (org.springframework.data.jpa.domain.Specification<AuctionOrder>) (root, query, cb) ->
+                root.get("auctionId").in(resultAuctionIds)
+        )) {
+            // Giữ đơn id nhỏ nhất, tương đương findByAuctionId khi (bất thường) có nhiều đơn.
+            ordersByAuction.merge(o.getAuctionId(), o, (a, b) -> a.getId() <= b.getId() ? a : b);
+        }
+        List<Long> orderIds = ordersByAuction.values().stream().map(AuctionOrder::getId).toList();
+        // Danh sách đã sắp xếp mới nhất trước: lấy bản ghi đầu tiên của mỗi đơn.
+        Map<Long, Payment> latestPaymentByOrder = new HashMap<>();
+        if (!orderIds.isEmpty()) {
+            for (Payment pay : paymentRepository.findByOrderIdInOrderByCreatedAtDescIdDesc(orderIds)) {
+                latestPaymentByOrder.putIfAbsent(pay.getOrderId(), pay);
+            }
+        }
+        // Cọc mới nhất (id lớn nhất) của tôi trong từng phiên.
+        Map<Long, Deposit> latestDepositByAuction = new HashMap<>();
+        for (Deposit d : depositRepository.findByBidderIdAndAuctionIdIn(bidder.getId(), resultAuctionIds)) {
+            latestDepositByAuction.merge(d.getAuctionId(), d, (a, b) -> a.getId() >= b.getId() ? a : b);
+        }
+
+        List<Map<String, Object>> response = new ArrayList<>();
+        for (Long auctionId : resultAuctionIds) {
+            AuctionResult result = resultsByAuction.get(auctionId);
             Bid winningBid = result.getWinningBidId() != null ? winningBidsById.get(result.getWinningBidId()) : null;
             boolean isWinner = winningBid != null && bidder.getId().equals(winningBid.getBidderId());
-            Optional<AuctionOrder> orderOpt = auctionOrderRepository.findByAuctionId(auctionId);
-            Auction auction = auctionRepository.findById(auctionId).orElse(null);
-            Product product = auction != null ? productRepository.findById(auction.getProductId()).orElse(null) : null;
+            Optional<AuctionOrder> orderOpt = Optional.ofNullable(ordersByAuction.get(auctionId));
+            Auction auction = auctionsById.get(auctionId);
+            Product product = auction != null ? productsById.get(auction.getProductId()) : null;
             String productTitle = product != null ? ProductInfoFormat.parse(product.getProductInformation()).name() : null;
-            String imageUrl =
-                product != null
-                    ? productImageRepository
-                          .findByProductIdOrderByIdAsc(product.getId())
-                          .stream()
-                          .findFirst()
-                          .map(ProductImage::getImageUrl)
-                          .orElse(null)
-                    : null;
-            String sellerName =
-                product != null
-                    ? userRepository
-                          .findById(product.getSellerId())
-                          .map(u -> org.apache.commons.lang3.StringUtils.defaultIfBlank(u.getFullName(), u.getLogin()))
-                          .orElse(null)
-                    : null;
+            String imageUrl = product != null ? firstImageByProduct.get(product.getId()) : null;
+            String sellerName = product != null ? sellerNames.get(product.getSellerId()) : null;
 
-            BigDecimal lockedDeposit = depositRepository
-                .findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId())
+            BigDecimal lockedDeposit = Optional.ofNullable(latestDepositByAuction.get(auctionId))
                 .filter(d -> "LOCKED".equalsIgnoreCase(d.getStatus()) || "APPLIED".equalsIgnoreCase(d.getStatus()))
                 .map(Deposit::getAmount)
                 .orElse(BigDecimal.ZERO);
@@ -361,9 +391,9 @@ public class BiddingService {
             String orderStatus = null;
             if (orderOpt.isPresent()) {
                 AuctionOrder order = orderOpt.get();
-                List<Payment> payments = paymentRepository.findByOrderIdOrderByCreatedAtDescIdDesc(order.getId());
-                if (!payments.isEmpty()) {
-                    String rawPay = payments.get(0).getPaymentStatus();
+                Payment latestPayment = latestPaymentByOrder.get(order.getId());
+                if (latestPayment != null) {
+                    String rawPay = latestPayment.getPaymentStatus();
                     paymentStatus =
                         "PAID".equalsIgnoreCase(rawPay) || "COMPLETED".equalsIgnoreCase(rawPay) || "SUCCESS".equalsIgnoreCase(rawPay)
                             ? "PAID"
@@ -558,7 +588,8 @@ public class BiddingService {
         newBidEvent.put("bidId", bid.getId());
         newBidEvent.put("auctionId", auctionId);
         newBidEvent.put("currentPrice", bid.getBidAmount());
-        newBidEvent.put("highestBidderId", bidder.getId());
+        // Topic công khai: chỉ phát bí danh, không lộ id thật của người dẫn đầu.
+        newBidEvent.put("highestBidderAlias", SellerAuctionService.formatBidderAlias(bidder.getId()));
         newBidEvent.put("placedAt", bid.getPlacedAt().toString());
         sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) newBidEvent));
 
@@ -583,7 +614,7 @@ public class BiddingService {
             wsPayload.put("notificationType", "OUTBID");
             wsPayload.put("content", savedNotification.getContent());
             wsPayload.put("unreadCount", unreadCount);
-            messagingTemplate.convertAndSendToUser(prevUser.getLogin(), "/queue/notifications", wsPayload);
+            sendAfterCommit(() -> messagingTemplate.convertAndSendToUser(prevUser.getLogin(), "/queue/notifications", wsPayload));
         });
     }
 

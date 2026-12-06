@@ -7,7 +7,6 @@ import java.util.*;
 import org.hibernate.validator.internal.constraintvalidators.bv.EmailValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -51,11 +50,14 @@ public class DomainUserDetailsService implements UserDetailsService {
     }
 
     private org.springframework.security.core.userdetails.User createSpringSecurityUser(String lowercaseLogin, User user) {
+        // Tài khoản chưa kích hoạt / bị khóa được xử lý như "không tìm thấy" để AuthenticationManager trả lỗi sai thông tin
+        // đăng nhập chung (không lộ trạng thái tài khoản trước khi kiểm tra mật khẩu). Thông báo cụ thể chỉ trả về khi
+        // mật khẩu đúng — xem AuthModuleService.login.
         if (!user.isActivated()) {
-            throw new UserNotActivatedException("User " + lowercaseLogin + " was not activated");
+            throw new UsernameNotFoundException("User " + lowercaseLogin + " was not activated");
         }
         if ("LOCKED".equalsIgnoreCase(user.getAccountStatus()) || "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())) {
-            throw new LockedException("User " + lowercaseLogin + " is locked or suspended");
+            throw new UsernameNotFoundException("User " + lowercaseLogin + " is locked or suspended");
         }
         return UserWithId.fromUser(user);
     }

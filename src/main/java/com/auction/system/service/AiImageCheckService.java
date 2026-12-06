@@ -16,13 +16,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -39,11 +42,21 @@ public class AiImageCheckService {
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_PENDING = "PENDING";
 
+    /** Đường dẫn ảnh lưu cục bộ do {@link FileStorageService} sinh ra: {@code /api/files/<tên tệp an toàn>.<đuôi ảnh>}. */
+    static final String LOCAL_FILE_PREFIX = "/api/files/";
+    private static final Pattern LOCAL_IMAGE_NAME_PATTERN = Pattern.compile(
+        "^[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(jpg|jpeg|png|webp|gif)$",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final String CLOUDINARY_HOST = "res.cloudinary.com";
+
     private final ImageAnalysisRepository imageAnalysisRepository;
     private final ApplicationProperties.AiImage aiImageProps;
     private final ObjectMapper objectMapper;
     private final FileStorageService fileStorageService;
     private final HttpClient httpClient;
+    /** Cloud name Cloudinary đã cấu hình (rỗng = không chấp nhận URL Cloudinary). */
+    private final String cloudinaryCloudName;
 
     public AiImageCheckService(ImageAnalysisRepository imageAnalysisRepository) {
         this(imageAnalysisRepository, new ApplicationProperties(), new ObjectMapper(), null, null);
@@ -69,17 +82,24 @@ public class AiImageCheckService {
         this.aiImageProps = applicationProperties != null ? applicationProperties.getAiImage() : new ApplicationProperties.AiImage();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.fileStorageService = fileStorageService;
-        this.httpClient = httpClient != null
-            ? httpClient
-            : HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofMillis(Math.max(1000L, this.aiImageProps.getTimeoutMs())))
-                .build();
+        this.cloudinaryCloudName =
+            applicationProperties != null && applicationProperties.getCloudinary() != null
+                ? cleanConfigValue(applicationProperties.getCloudinary().getCloudName())
+                : "";
+        this.httpClient =
+            httpClient != null
+                ? httpClient
+                : HttpClient.newBuilder()
+                      .version(HttpClient.Version.HTTP_1_1)
+                      .connectTimeout(Duration.ofMillis(Math.max(1000L, this.aiImageProps.getTimeoutMs())))
+                      .build();
     }
 
     /**
      * Kiểm tra trực tiếp dữ liệu ảnh trước khi lưu lên Cloudinary/ổ đĩa để tránh tốn dung lượng nếu bị chặn.
+     * Không chạy trong transaction để lời gọi HTTP chặn không giữ kết nối DB.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AiCheckResult verifyProductImageBytesBeforeUpload(String originalFilename, String contentType, byte[] imageBytes) {
         if (!aiImageProps.isEnabled()) {
             return new AiCheckResult(false, false, 0.0, null);
@@ -93,22 +113,94 @@ public class AiImageCheckService {
     }
 
     public ImageAnalysis analyzeImage(ProductImage productImage) {
-        boolean aiGenerated = false;
-        if (aiImageProps.isEnabled()) {
-            String url = productImage != null ? productImage.getImageUrl() : null;
-            if (StringUtils.isBlank(url)) {
-                throw new BadRequestServiceException("Đường dẫn ảnh sản phẩm không hợp lệ", ENTITY_NAME, "invalidimageurl");
-            }
-            PredictionResult result = analyzeByUrlOrLocalStorage(url.trim());
-            enforceThreshold(result);
-            aiGenerated = result.isAiGenerated(aiImageProps.getThreshold());
-        }
+        boolean aiGenerated = predictAiGenerated(productImage != null ? productImage.getImageUrl() : null);
+        return saveAnalysis(productImage.getId(), aiGenerated);
+    }
 
+    /**
+     * Gọi dịch vụ AI cho một ảnh sản phẩm (không ghi DB, không chạy trong transaction).
+     * Ném {@link BadRequestServiceException} nếu ảnh bị phát hiện do AI tạo hoặc dịch vụ không khả dụng.
+     *
+     * @return {@code false} nếu ảnh hợp lệ (hoặc tính năng kiểm tra AI đang tắt).
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean predictAiGenerated(String imageUrl) {
+        if (!aiImageProps.isEnabled()) {
+            return false;
+        }
+        if (StringUtils.isBlank(imageUrl)) {
+            throw new BadRequestServiceException("Đường dẫn ảnh sản phẩm không hợp lệ", ENTITY_NAME, "invalidimageurl");
+        }
+        PredictionResult result = analyzeByUrlOrLocalStorage(imageUrl.trim());
+        enforceThreshold(result);
+        return result.isAiGenerated(aiImageProps.getThreshold());
+    }
+
+    /** Lưu kết quả phân tích AI của một ảnh (đã tính trước bằng {@link #predictAiGenerated(String)}). */
+    public ImageAnalysis saveAnalysis(Long imageId, boolean aiGenerated) {
         ImageAnalysis analysis = new ImageAnalysis();
-        analysis.setImageId(productImage.getId());
+        analysis.setImageId(imageId);
         analysis.setIsAiGenerated(aiGenerated);
         analysis.setAnalyzedAt(Instant.now());
         return imageAnalysisRepository.save(analysis);
+    }
+
+    /**
+     * Chỉ chấp nhận URL ảnh do luồng tải lên của hệ thống sinh ra (chặn SSRF / né kiểm duyệt bằng URL tùy ý):
+     * <ul>
+     *   <li>đường dẫn tương đối {@code /api/files/<tên tệp>} (lưu cục bộ);</li>
+     *   <li>{@code https://res.cloudinary.com/<cloud name đã cấu hình>/image/upload/...}.</li>
+     * </ul>
+     */
+    public boolean isTrustedImageUrl(String imageUrl) {
+        if (StringUtils.isBlank(imageUrl)) {
+            return false;
+        }
+        String url = imageUrl.trim();
+        if (url.startsWith(LOCAL_FILE_PREFIX)) {
+            String fileName = url.substring(LOCAL_FILE_PREFIX.length());
+            return !fileName.contains("..") && LOCAL_IMAGE_NAME_PATTERN.matcher(fileName).matches();
+        }
+        return isTrustedCloudinaryUrl(url);
+    }
+
+    private boolean isTrustedCloudinaryUrl(String url) {
+        if (StringUtils.isBlank(cloudinaryCloudName) || url.contains("..") || url.contains("\\") || url.contains("@")) {
+            return false;
+        }
+        try {
+            URI uri = new URI(url);
+            if (
+                !"https".equalsIgnoreCase(uri.getScheme()) ||
+                uri.getHost() == null ||
+                !CLOUDINARY_HOST.equals(uri.getHost().toLowerCase(Locale.ROOT)) ||
+                uri.getPort() != -1 ||
+                uri.getRawUserInfo() != null ||
+                uri.getRawQuery() != null ||
+                uri.getRawFragment() != null
+            ) {
+                return false;
+            }
+            String path = uri.getRawPath();
+            return path != null && path.startsWith("/" + cloudinaryCloudName + "/image/upload/");
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /** Bỏ khoảng trắng và dấu nháy bao quanh giá trị cấu hình (giống CloudinaryStorageService). */
+    private static String cleanConfigValue(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (
+            trimmed.length() >= 2 &&
+            ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) || (trimmed.startsWith("'") && trimmed.endsWith("'")))
+        ) {
+            return trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return trimmed;
     }
 
     @Transactional(readOnly = true)
@@ -129,8 +221,19 @@ public class AiImageCheckService {
     }
 
     private PredictionResult analyzeByUrlOrLocalStorage(String imageUrl) {
-        if (imageUrl.startsWith("/api/files/") && fileStorageService != null) {
-            String fileName = imageUrl.substring("/api/files/".length());
+        // Phòng thủ nhiều lớp: không bao giờ gửi URL ngoài danh sách tin cậy sang dịch vụ AI
+        if (!isTrustedImageUrl(imageUrl)) {
+            throw new BadRequestServiceException("Đường dẫn ảnh sản phẩm không hợp lệ", ENTITY_NAME, "invalidimageurl");
+        }
+        if (imageUrl.startsWith(LOCAL_FILE_PREFIX)) {
+            if (fileStorageService == null) {
+                throw new BadRequestServiceException(
+                    "Không thể kiểm tra xác thực ảnh AI lúc này, vui lòng thử lại sau",
+                    ENTITY_NAME,
+                    "aicheckunavailable"
+                );
+            }
+            String fileName = imageUrl.substring(LOCAL_FILE_PREFIX.length());
             FileStorageService.StoredFile stored = fileStorageService.load(fileName);
             return callPredictMultipart(fileName, stored.contentType(), stored.content());
         }
@@ -157,7 +260,9 @@ public class AiImageCheckService {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
-            out.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + safeName + "\"\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(
+                ("Content-Disposition: form-data; name=\"file\"; filename=\"" + safeName + "\"\r\n").getBytes(StandardCharsets.UTF_8)
+            );
             out.write(("Content-Type: " + safeType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             out.write(imageBytes);
             out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
@@ -190,7 +295,11 @@ public class AiImageCheckService {
             throw ex;
         } catch (Exception ex) {
             LOG.warn("Failed to serialize AI check URL request: {}", ex.getMessage());
-            throw new BadRequestServiceException("Không thể kiểm tra xác thực ảnh AI lúc này, vui lòng thử lại sau", ENTITY_NAME, "aicheckunavailable");
+            throw new BadRequestServiceException(
+                "Không thể kiểm tra xác thực ảnh AI lúc này, vui lòng thử lại sau",
+                ENTITY_NAME,
+                "aicheckunavailable"
+            );
         }
     }
 

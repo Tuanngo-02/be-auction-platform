@@ -1,11 +1,13 @@
 package com.auction.system.repository;
 
 import com.auction.system.domain.AuctionOrder;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -13,6 +15,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface AuctionOrderRepository extends JpaRepository<AuctionOrder, Long>, JpaSpecificationExecutor<AuctionOrder> {
     boolean existsByAuctionId(Long auctionId);
+
+    /** Khóa dòng đơn hàng (SELECT … FOR UPDATE) để tuần tự hóa thanh toán / thay đổi trạng thái đơn. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM AuctionOrder o WHERE o.id = :id")
+    Optional<AuctionOrder> findByIdForUpdate(@Param("id") Long id);
 
     Optional<AuctionOrder> findByAuctionId(Long auctionId);
 

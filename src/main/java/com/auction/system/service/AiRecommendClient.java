@@ -11,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,7 +109,7 @@ public class AiRecommendClient {
                 );
                 return Map.of();
             }
-            Map<Long, float[]> result = new LinkedHashMap<>();
+            Map<Long, float[]> raw = new LinkedHashMap<>();
             for (JsonNode node : objectMapper.readTree(response.body()).path("items")) {
                 JsonNode vector = node.path("embedding");
                 if (!node.hasNonNull("id") || !vector.isArray() || vector.isEmpty()) {
@@ -116,11 +117,12 @@ public class AiRecommendClient {
                 }
                 float[] values = new float[vector.size()];
                 for (int i = 0; i < values.length; i++) {
-                    values[i] = (float) vector.get(i).asDouble();
+                    JsonNode x = vector.get(i);
+                    values[i] = x.isNumber() ? (float) x.asDouble() : Float.NaN;
                 }
-                result.put(node.get("id").asLong(), values);
+                raw.put(node.get("id").asLong(), values);
             }
-            return result;
+            return validated(raw);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Map.of();
@@ -128,6 +130,30 @@ public class AiRecommendClient {
             LOG.warn("AI recommend /embed failed: {}", e.getMessage());
             return Map.of();
         }
+    }
+
+    /**
+     * Kiểm tra vector ngay khi nhận: bỏ vector sai số chiều (so với số chiều phổ biến nhất trong lô), có NaN/Infinity hoặc độ dài 0;
+     * vector còn lại được chuẩn hóa L2 một lần (dot = cosine ở mọi nơi dùng).
+     */
+    static Map<Long, float[]> validated(Map<Long, float[]> raw) {
+        Map<Integer, Integer> dimCount = new HashMap<>();
+        raw.values().forEach(v -> dimCount.merge(v.length, 1, Integer::sum));
+        int dim = dimCount.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(0);
+        Map<Long, float[]> result = new LinkedHashMap<>();
+        int rejected = 0;
+        for (Map.Entry<Long, float[]> e : raw.entrySet()) {
+            float[] v = ProductVectorCache.sanitize(e.getValue(), dim);
+            if (v == null) {
+                rejected++;
+            } else {
+                result.put(e.getKey(), v);
+            }
+        }
+        if (rejected > 0) {
+            LOG.warn("AI recommend /embed: bỏ {} vector không hợp lệ (sai số chiều / NaN / bằng 0)", rejected);
+        }
+        return result;
     }
 
     private Duration timeout() {
