@@ -15,6 +15,8 @@ import com.auction.system.repository.PersonalRecommendationRepository.UserEventR
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.repository.UserInterestEmbeddingRepository;
 import com.auction.system.repository.UserRepository;
+import com.auction.system.service.CategoryAffinityConfigService.CategoryAffinityConfig;
+import com.auction.system.service.CategoryAffinityService.ExploreCategory;
 import com.auction.system.service.PersonalConfigService.PersonalConfig;
 import com.auction.system.service.PersonalRecommendationService.ForYouResult;
 import com.auction.system.service.PersonalRecommendationService.HistoryItem;
@@ -85,6 +87,12 @@ class PersonalRecommendationServiceTest {
     @Mock
     private PublicAuctionService publicAuctionService;
 
+    @Mock
+    private CategoryAffinityService categoryAffinityService;
+
+    @Mock
+    private CategoryAffinityConfigService affinityConfigService;
+
     private final ApplicationProperties properties = new ApplicationProperties();
     private final Map<Long, Auction> auctions = new LinkedHashMap<>();
     private final Map<Long, Product> products = new LinkedHashMap<>();
@@ -106,6 +114,8 @@ class PersonalRecommendationServiceTest {
             configService,
             popularityService,
             publicAuctionService,
+            categoryAffinityService,
+            affinityConfigService,
             properties
         );
         service.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
@@ -125,6 +135,11 @@ class PersonalRecommendationServiceTest {
 
         lenient().when(userRepository.findOneByLogin(LOGIN)).thenReturn(Optional.of(user));
         lenient().when(configService.getConfig()).thenReturn(PersonalConfig.defaults());
+        // Mặc định: khám phá bật (2 chỗ ở vị trí 4, 8) nhưng chưa có liên kết danh mục nào.
+        lenient().when(affinityConfigService.getConfig()).thenReturn(CategoryAffinityConfig.defaults());
+        lenient()
+            .when(categoryAffinityService.exploreCategories(anyMap(), any(CategoryAffinityConfig.class)))
+            .thenReturn(List.of());
         lenient().when(personalRepository.findExcludedAuctionIds(USER_ID)).thenReturn(excluded);
         lenient()
             .when(personalRepository.findRecentEvents(eq(USER_ID), anyInt()))
@@ -322,6 +337,158 @@ class PersonalRecommendationServiceTest {
         assertThat(ids(result)).containsExactly(W3, G2, HOT1, HOT2);
         assertThat(result.items().get(0).get("score")).isNotNull();
         assertThat(result.items().get(2).get("score")).isNull();
+    }
+
+    // ------------------------------------------------------------------ khám phá theo danh mục liên quan
+
+    private static final long CAT_CAMERA = 4L;
+    private static final long CAT_JEWEL = 5L;
+    private static final long CAM1 = 51L;
+    private static final long CAM2 = 52L;
+    private static final long RING = 61L;
+
+    /** Sàn có 9 phiên đồng hồ (ngoài W1), 2 máy ảnh, 1 nhẫn; người dùng chỉ theo dõi đồng hồ W1. */
+    private void watchOnlyUser() {
+        for (long id = 41; id <= 47; id++) {
+            add(id, CAT_WATCH, "Đồng hồ " + id, "Seiko", 0.97f, 0.05f, 0.24f);
+        }
+        add(CAM1, CAT_CAMERA, "Máy ảnh film Canon AE-1", "Canon", 0.6f, 0f, 0.8f);
+        add(CAM2, CAT_CAMERA, "Máy ảnh Nikon FM2", "Nikon", 0.3f, 0.1f, 0.95f);
+        add(RING, CAT_JEWEL, "Nhẫn vàng trắng", "PNJ", 0.4f, 0f, 0.92f);
+        events(event(W1, "WATCH", 30));
+        excluded.add(W1);
+    }
+
+    private void linkWatchToCameraAndJewelry() {
+        lenient()
+            .when(categoryAffinityService.exploreCategories(eq(Map.of(CAT_WATCH, 1.0)), any(CategoryAffinityConfig.class)))
+            .thenReturn(
+                List.of(
+                    new ExploreCategory(CAT_CAMERA, "Máy ảnh", 0.67, CAT_WATCH, "Đồng hồ"),
+                    new ExploreCategory(CAT_JEWEL, "Trang sức", 0.33, CAT_WATCH, "Đồng hồ")
+                )
+            );
+    }
+
+    private static List<Object> reasons(ForYouResult result) {
+        return result
+            .items()
+            .stream()
+            .map(c -> c.get("reason"))
+            .toList();
+    }
+
+    @Test
+    void watchOnlyUserGetsCameraAtPosition4AndJewelryAtPosition8() {
+        watchOnlyUser();
+        linkWatchToCameraAndJewelry();
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        assertThat(result.source()).isEqualTo(PersonalRecommendationService.SOURCE_HISTORY);
+        assertThat(result.items()).hasSize(10);
+        // Trong 2 máy ảnh, CAM1 gần gu đồng hồ hơn (cosine 0.6 > 0.3).
+        Map<String, Object> fourth = result.items().get(3);
+        assertThat(fourth.get("auctionId")).isEqualTo(CAM1);
+        assertThat(fourth.get("reason")).isEqualTo("EXPLORE");
+        assertThat(fourth.get("exploreFrom")).isEqualTo("Đồng hồ");
+        Map<String, Object> eighth = result.items().get(7);
+        assertThat(eighth.get("auctionId")).isEqualTo(RING);
+        assertThat(eighth.get("reason")).isEqualTo("EXPLORE");
+        assertThat(reasons(result)).filteredOn("PERSONAL"::equals).hasSize(8);
+        assertThat(result.items())
+            .filteredOn(c -> "PERSONAL".equals(c.get("reason")))
+            .allSatisfy(c -> assertThat(c).doesNotContainKey("exploreFrom"));
+        assertThat(ids(result)).doesNotHaveDuplicates().doesNotContain(CAM2);
+    }
+
+    @Test
+    void noCategoryLinksKeepsTenPersonalItems() {
+        watchOnlyUser();
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        assertThat(result.items()).hasSize(10);
+        assertThat(reasons(result)).containsOnly("PERSONAL");
+    }
+
+    @Test
+    void popularSourceHasNoExplore() {
+        user.setInterests(InterestsCodec.encodeSkipped(NOW));
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        assertThat(result.source()).isEqualTo(PersonalRecommendationService.SOURCE_POPULAR);
+        assertThat(reasons(result)).containsOnly("PERSONAL");
+        verifyNoInteractions(categoryAffinityService, affinityConfigService);
+    }
+
+    @Test
+    void exploreSkipsInteractedAndMainListAuctions() {
+        watchOnlyUser();
+        linkWatchToCameraAndJewelry();
+        excluded.add(CAM1); // đã bid / theo dõi máy ảnh CAM1
+
+        ForYouResult result = service.getForYou(LOGIN, 10);
+
+        // Xếp theo cosine: RING (0.4) trước CAM2 (0.3).
+        assertThat(result.items().get(3).get("auctionId")).isEqualTo(RING);
+        assertThat(result.items().get(7).get("auctionId")).isEqualTo(CAM2);
+        assertThat(ids(result)).doesNotContain(W1, CAM1).doesNotHaveDuplicates();
+        List<Object> explore = result
+            .items()
+            .stream()
+            .filter(c -> "EXPLORE".equals(c.get("reason")))
+            .map(c -> c.get("auctionId"))
+            .toList();
+        List<Object> personal = result
+            .items()
+            .stream()
+            .filter(c -> "PERSONAL".equals(c.get("reason")))
+            .map(c -> c.get("auctionId"))
+            .toList();
+        assertThat(explore).doesNotContainAnyElementsOf(personal);
+    }
+
+    @Test
+    void zeroExploreSlotsBehavesLikeBefore() {
+        watchOnlyUser();
+        ForYouResult withoutLinks = service.getForYou(LOGIN, 10);
+
+        linkWatchToCameraAndJewelry();
+        when(affinityConfigService.getConfig()).thenReturn(new CategoryAffinityConfig(0, List.of(4, 8), 3, 0.05, 2, 90, 0.2));
+        ForYouResult zeroSlots = service.getForYou(LOGIN, 10);
+
+        assertThat(ids(zeroSlots)).isEqualTo(ids(withoutLinks));
+        assertThat(reasons(zeroSlots)).containsOnly("PERSONAL");
+        verify(categoryAffinityService, times(1)).exploreCategories(anyMap(), any(CategoryAffinityConfig.class));
+    }
+
+    @Test
+    void smallListOnlyUsesPositionsThatFit() {
+        watchOnlyUser();
+        linkWatchToCameraAndJewelry();
+
+        ForYouResult result = service.getForYou(LOGIN, 5);
+
+        assertThat(result.items()).hasSize(5);
+        assertThat(result.items().get(3).get("auctionId")).isEqualTo(CAM1);
+        assertThat(reasons(result)).filteredOn("EXPLORE"::equals).hasSize(1);
+    }
+
+    @Test
+    void mergeFillsExploreSlotsWithMainWhenNoExploreLeft() {
+        List<Map<String, Object>> main = new ArrayList<>();
+        for (long id = 1; id <= 6; id++) {
+            main.add(new LinkedHashMap<>(Map.of("auctionId", id)));
+        }
+        List<Map<String, Object>> explore = List.of(new LinkedHashMap<>(Map.of("auctionId", 99L)));
+
+        List<Map<String, Object>> merged = PersonalRecommendationService.mergeExplore(main, explore, List.of(4, 8), 6);
+
+        assertThat(merged)
+            .extracting(c -> c.get("auctionId"))
+            .containsExactly(1L, 2L, 3L, 99L, 4L, 5L);
     }
 
     // ------------------------------------------------------------------ helpers

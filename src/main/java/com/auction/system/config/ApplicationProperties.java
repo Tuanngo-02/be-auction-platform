@@ -241,5 +241,16 @@ public class ApplicationProperties {
         public void setRefreshMs(long refreshMs) {
             this.refreshMs = refreshMs;
         }
+
+        /** Chu kỳ tính lại liên kết danh mục (khám phá trong "Dành cho bạn"). */
+        private long categoryRefreshMs = 3600000L;
+
+        public long getCategoryRefreshMs() {
+            return categoryRefreshMs;
+        }
+
+        public void setCategoryRefreshMs(long categoryRefreshMs) {
+            this.categoryRefreshMs = categoryRefreshMs;
+        }
     }
 }

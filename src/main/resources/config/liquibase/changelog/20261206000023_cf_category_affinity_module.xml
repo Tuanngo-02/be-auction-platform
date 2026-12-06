@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Khám phá theo danh mục liên quan (CF trên danh mục, Jaccard), cắm vào "Dành cho bạn". -->
+    <changeSet id="20261206000023-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('cf.category.explore_slots', '2'),
+                ('cf.category.explore_positions', '4,8'),
+                ('cf.category.min_co_users', '3'),
+                ('cf.category.min_similarity', '0.05'),
+                ('cf.category.top_related', '2'),
+                ('cf.category.lookback_days', '90'),
+                ('cf.category.liked_threshold', '0.2')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>DELETE FROM system_configuration WHERE config_key LIKE 'cf.category.%';</sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Nguồn của lượt xem (foryou_personal / foryou_explore) để đo tỉ lệ bấm của phần khám phá. -->
+    <changeSet id="20261206000023-2" author="auction-system">
+        <addColumn tableName="user_event">
+            <column name="ref" type="varchar(30)"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

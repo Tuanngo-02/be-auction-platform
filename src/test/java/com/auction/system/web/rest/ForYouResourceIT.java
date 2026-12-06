@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +18,7 @@ import com.auction.system.domain.UserInterestEmbedding;
 import com.auction.system.repository.PopularitySeed;
 import com.auction.system.repository.ProductEmbeddingRepository;
 import com.auction.system.repository.UserInterestEmbeddingRepository;
+import com.auction.system.service.CategoryAffinityService;
 import com.auction.system.service.InterestsCodec;
 import com.auction.system.service.ProductVectorCache;
 import jakarta.persistence.EntityManager;
@@ -69,6 +71,9 @@ class ForYouResourceIT {
     @Autowired
     private ProductVectorCache vectorCache;
 
+    @Autowired
+    private CategoryAffinityService categoryAffinityService;
+
     private Instant now;
 
     @BeforeEach
@@ -85,6 +90,7 @@ class ForYouResourceIT {
         vectorCache.reload();
         applicationProperties.getAiRecommend().setEnabled(false);
         redissonClient.getKeys().deleteByPattern("popularity:hot:*");
+        categoryAffinityService.clear();
     }
 
     @Test
@@ -139,6 +145,53 @@ class ForYouResourceIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.source", is("INTERESTS")))
             .andExpect(jsonPath("$.data.items[*].auctionId", contains((int) E, (int) C, (int) A)));
+    }
+
+    @Test
+    @WithMockUser(username = LOGIN, authorities = "ROLE_BIDDER")
+    void exploreSlotGetsAuctionFromRelatedCategory() throws Exception {
+        enableWithVectors();
+        // Y2 (danh mục Y) có vector nhưng không giống gì A: chỉ có thể xuất hiện nhờ khám phá.
+        productEmbeddingRepository.save(new ProductEmbedding(productOf(Y2), MODEL, "h", new float[] { 0f, 0f, 1f }, now));
+        entityManager.flush();
+        vectorCache.reload();
+        // U3 xem A (danh mục X). SELLER, U1, U2 xem cả A và Y2 → C(X, Y) = 3, n(X) = 4, n(Y) = 3 → sim = 0.75.
+        LocalDateTime t = LocalDateTime.ofInstant(now.minusSeconds(3600), ZoneOffset.UTC);
+        jdbcTemplate.update("INSERT INTO user_event (user_id, auction_id, event_type, created_at) VALUES (?, ?, 'VIEW', ?)", U3, A, t);
+        for (long u : new long[] { SELLER, U1, U2 }) {
+            jdbcTemplate.update("INSERT INTO user_event (user_id, auction_id, event_type, created_at) VALUES (?, ?, 'VIEW', ?)", u, A, t);
+            jdbcTemplate.update("INSERT INTO user_event (user_id, auction_id, event_type, created_at) VALUES (?, ?, 'VIEW', ?)", u, Y2, t);
+        }
+        categoryAffinityService.refresh();
+
+        // limit 4: chỉ vị trí 4 dùng được (8 > 4). Danh sách chính A, C, E; vị trí 4 là Y2 (EXPLORE · vì bạn quan tâm X).
+        mockMvc
+            .perform(get("/api/recommendations/for-you").param("limit", "4"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.source", is("HISTORY")))
+            .andExpect(jsonPath("$.data.items[*].auctionId", contains((int) A, (int) C, (int) E, (int) Y2)))
+            .andExpect(jsonPath("$.data.items[*].reason", contains("PERSONAL", "PERSONAL", "PERSONAL", "EXPLORE")))
+            .andExpect(jsonPath("$.data.items[3].exploreFrom", is("Popularity IT X")))
+            .andExpect(jsonPath("$.data.items[0].exploreFrom").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(username = LOGIN, authorities = "ROLE_BIDDER")
+    void withoutCategoryLinksAllItemsArePersonal() throws Exception {
+        enableWithVectors();
+        jdbcTemplate.update(
+            "INSERT INTO user_event (user_id, auction_id, event_type, created_at) VALUES (?, ?, 'VIEW', ?)",
+            U3,
+            A,
+            LocalDateTime.ofInstant(now.minusSeconds(60), ZoneOffset.UTC)
+        );
+        categoryAffinityService.refresh();
+
+        mockMvc
+            .perform(get("/api/recommendations/for-you").param("limit", "4"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items", hasSize(4)))
+            .andExpect(jsonPath("$.data.items[*].reason", contains("PERSONAL", "PERSONAL", "PERSONAL", "PERSONAL")));
     }
 
     private void enableWithVectors() {

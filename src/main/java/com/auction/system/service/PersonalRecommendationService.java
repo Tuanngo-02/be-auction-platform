@@ -11,10 +11,13 @@ import com.auction.system.repository.PersonalRecommendationRepository.UserEventR
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.repository.UserInterestEmbeddingRepository;
 import com.auction.system.repository.UserRepository;
+import com.auction.system.service.CategoryAffinityConfigService.CategoryAffinityConfig;
+import com.auction.system.service.CategoryAffinityService.ExploreCategory;
 import com.auction.system.service.PersonalConfigService.PersonalConfig;
 import com.auction.system.service.dto.InterestsDTO;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -42,6 +45,10 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Gộp theo phiên: mỗi phiên lấy trọng số lớn nhất trong các hành động; UNWATCH hủy các WATCH trước đó.</li>
  *   <li>ưa_danh_mục / ưa_thương_hiệu: tỉ lệ (w_act × 0.5^(k/H)) của danh mục / thương hiệu trong lịch sử.</li>
  *   <li>Loại phiên người dùng đã bid, đăng ký / đặt cọc, đang theo dõi và phiên của chính họ. Thiếu thì bù bằng "Phiên hot".</li>
+ *   <li>Khám phá (nguồn HISTORY / INTERESTS): {@code cf.category.explore_slots} chỗ ở {@code cf.category.explore_positions} dành cho
+ *       phiên thuộc danh mục liên quan mà người dùng chưa thích (xem {@link CategoryAffinityService}), mỗi danh mục tối đa 1 phiên,
+ *       chọn phiên gần vector sở thích nhất. Thiếu thì trả chỗ lại cho danh sách chính.</li>
+ *   <li>Mỗi thẻ có {@code reason} = PERSONAL / EXPLORE; thẻ EXPLORE có thêm {@code exploreFrom} (tên danh mục gốc).</li>
  * </ul>
  */
 @Service
@@ -51,6 +58,9 @@ public class PersonalRecommendationService {
     public static final String SOURCE_HISTORY = "HISTORY";
     public static final String SOURCE_INTERESTS = "INTERESTS";
     public static final String SOURCE_POPULAR = "POPULAR";
+
+    public static final String REASON_PERSONAL = "PERSONAL";
+    public static final String REASON_EXPLORE = "EXPLORE";
 
     /** Số sự kiện gần nhất đọc từ user_event trước khi gộp theo phiên. */
     static final int EVENT_SCAN_LIMIT = 500;
@@ -73,6 +83,8 @@ public class PersonalRecommendationService {
     private final PersonalConfigService configService;
     private final PopularityService popularityService;
     private final PublicAuctionService publicAuctionService;
+    private final CategoryAffinityService categoryAffinityService;
+    private final CategoryAffinityConfigService affinityConfigService;
     private final ApplicationProperties.AiRecommend props;
     private Clock clock = Clock.systemUTC();
 
@@ -86,6 +98,8 @@ public class PersonalRecommendationService {
         PersonalConfigService configService,
         PopularityService popularityService,
         PublicAuctionService publicAuctionService,
+        CategoryAffinityService categoryAffinityService,
+        CategoryAffinityConfigService affinityConfigService,
         ApplicationProperties applicationProperties
     ) {
         this.userRepository = userRepository;
@@ -97,6 +111,8 @@ public class PersonalRecommendationService {
         this.configService = configService;
         this.popularityService = popularityService;
         this.publicAuctionService = publicAuctionService;
+        this.categoryAffinityService = categoryAffinityService;
+        this.affinityConfigService = affinityConfigService;
         this.props = applicationProperties.getAiRecommend();
     }
 
@@ -115,14 +131,152 @@ public class PersonalRecommendationService {
 
         Profile profile = props.isEnabled() ? buildProfile(user, cfg) : null;
         if (profile == null) {
-            return new ForYouResult(SOURCE_POPULAR, popularFill(List.of(), excluded, size));
+            return new ForYouResult(SOURCE_POPULAR, markPersonal(popularFill(List.of(), excluded, size)));
         }
 
         List<Map<String, Object>> items = new ArrayList<>(rankCandidates(profile, cfg, excluded, size));
         if (items.size() < size) {
             items.addAll(popularFill(items, excluded, size - items.size()));
         }
-        return new ForYouResult(profile.source(), items);
+        markPersonal(items);
+
+        CategoryAffinityConfig affinityCfg = affinityConfigService.getConfig();
+        List<Integer> positions = explorePositions(affinityCfg, size);
+        if (positions.isEmpty()) {
+            return new ForYouResult(profile.source(), items);
+        }
+        // Danh sách chính chỉ giữ size − slots phiên; phần còn lại dùng để bù khi thiếu phiên khám phá.
+        Set<Long> blocked = new HashSet<>(excluded);
+        items.subList(0, Math.max(0, items.size() - positions.size())).forEach(c -> {
+            if (c.get("auctionId") instanceof Long id) {
+                blocked.add(id);
+            }
+        });
+        List<Map<String, Object>> explore = pickExplore(profile, affinityCfg, blocked, positions.size());
+        return new ForYouResult(profile.source(), mergeExplore(items, explore, positions, size));
+    }
+
+    // ------------------------------------------------------------------ Khám phá
+
+    /** Vị trí khám phá dùng được với kích thước danh sách hiện tại (tối đa explore_slots vị trí ≤ size). */
+    static List<Integer> explorePositions(CategoryAffinityConfig cfg, int size) {
+        if (cfg.exploreSlots() <= 0) {
+            return List.of();
+        }
+        return cfg
+            .explorePositions()
+            .stream()
+            .filter(p -> p >= 2 && p <= size)
+            .limit(cfg.exploreSlots())
+            .toList();
+    }
+
+    /**
+     * Phiên khám phá: ACTIVE, thuộc danh mục khám phá, chưa bị chặn; xếp theo cosine với vector sở thích,
+     * mỗi danh mục tối đa 1 phiên, lấy {@code slots} phiên.
+     */
+    List<Map<String, Object>> pickExplore(Profile profile, CategoryAffinityConfig affinityCfg, Set<Long> blocked, int slots) {
+        List<ExploreCategory> categories = categoryAffinityService.exploreCategories(profile.categoryPref(), affinityCfg);
+        if (categories.isEmpty() || slots <= 0) {
+            return List.of();
+        }
+        Map<Long, ExploreCategory> byId = new HashMap<>();
+        categories.forEach(c -> byId.put(c.categoryId(), c));
+
+        List<Auction> candidates = activeAuctions()
+            .stream()
+            .filter(a -> !blocked.contains(a.getId()))
+            .toList();
+        Map<Long, Product> products = productsOf(candidates);
+        Map<Long, Double> cosine = new HashMap<>();
+        List<Auction> scored = new ArrayList<>();
+        for (Auction a : candidates) {
+            Product p = products.get(a.getProductId());
+            if (p == null || p.getCategoryId() == null || !byId.containsKey(p.getCategoryId())) {
+                continue;
+            }
+            float[] vec = vectorCache.vectorOf(p.getId());
+            if (vec == null || vec.length != profile.vector().length) {
+                continue;
+            }
+            double norm = Math.sqrt(ProductVectorCache.dot(vec, vec));
+            if (norm <= 0) {
+                continue;
+            }
+            cosine.put(a.getId(), ProductVectorCache.dot(profile.vector(), vec) / norm);
+            scored.add(a);
+        }
+        scored.sort(
+            Comparator.comparingDouble((Auction a) -> cosine.get(a.getId()))
+                .reversed()
+                .thenComparing(Auction::getId, Comparator.naturalOrder())
+        );
+
+        List<Auction> picked = new ArrayList<>();
+        List<ExploreCategory> pickedFrom = new ArrayList<>();
+        Set<Long> usedCategories = new HashSet<>();
+        for (Auction a : scored) {
+            Long categoryId = products.get(a.getProductId()).getCategoryId();
+            if (!usedCategories.add(categoryId)) {
+                continue;
+            }
+            picked.add(a);
+            pickedFrom.add(byId.get(categoryId));
+            if (picked.size() >= slots) {
+                break;
+            }
+        }
+        if (picked.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> cards = publicAuctionService.buildAuctionCards(picked);
+        List<Map<String, Object>> result = new ArrayList<>(cards.size());
+        for (int i = 0; i < cards.size(); i++) {
+            Map<String, Object> card = new LinkedHashMap<>(cards.get(i));
+            card.put("score", Math.round(cosine.getOrDefault(picked.get(i).getId(), 0d) * 10000d) / 10000d);
+            card.put("reason", REASON_EXPLORE);
+            card.put("exploreFrom", pickedFrom.get(i).fromCategoryName());
+            result.add(card);
+        }
+        return result;
+    }
+
+    /**
+     * Chèn phiên khám phá vào các vị trí (1-based); vị trí khác lấy lần lượt từ danh sách chính (bỏ phiên trùng với khám phá).
+     * Thiếu phiên khám phá thì danh sách chính bù vào; thiếu phiên chính thì phiên khám phá còn lại xếp tiếp.
+     */
+    static List<Map<String, Object>> mergeExplore(
+        List<Map<String, Object>> main,
+        List<Map<String, Object>> explore,
+        List<Integer> positions,
+        int size
+    ) {
+        Set<Object> exploreIds = new HashSet<>();
+        explore.forEach(c -> exploreIds.add(c.get("auctionId")));
+        ArrayDeque<Map<String, Object>> mainQueue = new ArrayDeque<>();
+        main.stream()
+            .filter(c -> !exploreIds.contains(c.get("auctionId")))
+            .forEach(mainQueue::add);
+        ArrayDeque<Map<String, Object>> exploreQueue = new ArrayDeque<>(explore);
+        Set<Integer> slots = new HashSet<>(positions);
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        while (result.size() < size && (!mainQueue.isEmpty() || !exploreQueue.isEmpty())) {
+            int position = result.size() + 1;
+            if (slots.contains(position) && !exploreQueue.isEmpty()) {
+                result.add(exploreQueue.poll());
+            } else if (!mainQueue.isEmpty()) {
+                result.add(mainQueue.poll());
+            } else {
+                result.add(exploreQueue.poll());
+            }
+        }
+        return result;
+    }
+
+    private static List<Map<String, Object>> markPersonal(List<Map<String, Object>> items) {
+        items.forEach(c -> c.put("reason", REASON_PERSONAL));
+        return items;
     }
 
     // ------------------------------------------------------------------ Hồ sơ sở thích
@@ -245,12 +399,16 @@ public class PersonalRecommendationService {
 
     // ------------------------------------------------------------------ Chấm điểm
 
-    List<Map<String, Object>> rankCandidates(Profile profile, PersonalConfig cfg, Set<Long> excluded, int size) {
+    /** Phiên ACTIVE chưa hết giờ. */
+    private List<Auction> activeAuctions() {
         Instant now = clock.instant();
         Specification<Auction> spec = (root, query, cb) ->
             cb.and(cb.equal(root.get("status"), "ACTIVE"), cb.greaterThan(root.get("endAt"), now));
-        List<Auction> candidates = auctionRepository
-            .findAll(spec)
+        return auctionRepository.findAll(spec);
+    }
+
+    List<Map<String, Object>> rankCandidates(Profile profile, PersonalConfig cfg, Set<Long> excluded, int size) {
+        List<Auction> candidates = activeAuctions()
             .stream()
             .filter(a -> !excluded.contains(a.getId()))
             .toList();
