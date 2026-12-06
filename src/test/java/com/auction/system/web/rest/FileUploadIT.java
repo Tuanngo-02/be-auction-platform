@@ -38,6 +38,8 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -59,6 +61,11 @@ import tools.jackson.databind.ObjectMapper;
     }
 )
 class FileUploadIT {
+
+    @DynamicPropertySource
+    static void redisProperties(DynamicPropertyRegistry registry) {
+        RedisTestContainer.registerRedisProperties(registry);
+    }
 
     private static final byte[] VALID_PNG_BYTES = createValidImageBytes("png");
     private static final byte[] VALID_JPEG_BYTES = createValidImageBytes("jpg");
