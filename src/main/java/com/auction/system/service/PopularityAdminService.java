@@ -129,8 +129,7 @@ public class PopularityAdminService {
             LOG.warn("Không xác định được người đổi trọng số Phiên hot, bỏ qua audit_log");
             return;
         }
-        String action = String.format(
-            "POPULARITY_CONFIG_UPDATE: bidder %s->%s, price %s->%s, time %s->%s, top %d->%d",
+        String action = "POPULARITY_CONFIG_UPDATE: bidder %s->%s, price %s->%s, time %s->%s, top %d->%d".formatted(
             num(before.weightBidder()),
             num(after.weightBidder()),
             num(before.weightPrice()),

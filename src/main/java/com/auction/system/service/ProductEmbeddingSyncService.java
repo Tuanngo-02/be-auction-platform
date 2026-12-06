@@ -99,7 +99,7 @@ public class ProductEmbeddingSyncService {
             LOG.debug("AI recommend service not ready, skip embedding sync");
             return SyncResult.skip();
         }
-        String model = modelOpt.get();
+        String model = modelOpt.orElseThrow();
 
         Specification<Product> approved = (root, query, cb) -> cb.equal(root.get("approvalStatus"), APPROVED);
         List<Product> products = productRepository.findAll(approved);

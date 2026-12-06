@@ -130,21 +130,21 @@ public class CfAdminService {
             LOG.warn("Không xác định được người đổi tham số CF, bỏ qua audit_log");
             return;
         }
-        String action = String.format(
-            "CF_CONFIG_UPDATE: window %d->%d, minUsers %d->%d, top %d->%d, minItems %d->%d, lookback %d->%d, maxPerUser %d->%d",
-            before.windowHours(),
-            after.windowHours(),
-            before.minInteractions(),
-            after.minInteractions(),
-            before.topSize(),
-            after.topSize(),
-            before.minItemsToShow(),
-            after.minItemsToShow(),
-            before.lookbackDays(),
-            after.lookbackDays(),
-            before.maxItemsPerUser(),
-            after.maxItemsPerUser()
-        );
+        String action =
+            "CF_CONFIG_UPDATE: window %d->%d, minUsers %d->%d, top %d->%d, minItems %d->%d, lookback %d->%d, maxPerUser %d->%d".formatted(
+                before.windowHours(),
+                after.windowHours(),
+                before.minInteractions(),
+                after.minInteractions(),
+                before.topSize(),
+                after.topSize(),
+                before.minItemsToShow(),
+                after.minItemsToShow(),
+                before.lookbackDays(),
+                after.lookbackDays(),
+                before.maxItemsPerUser(),
+                after.maxItemsPerUser()
+            );
         AuditLog log = new AuditLog();
         log.setActorId(actorId);
         log.setAction(StringUtils.abbreviate(action, 255));

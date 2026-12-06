@@ -47,8 +47,7 @@ class AdminCfIT {
     }
 
     private static String body(Object window, Object minUsers, Object top, Object minItems, Object lookback, Object maxPerUser) {
-        return String.format(
-            "{\"windowHours\":%s,\"minInteractions\":%s,\"topSize\":%s,\"minItemsToShow\":%s,\"lookbackDays\":%s,\"maxItemsPerUser\":%s}",
+        return "{\"windowHours\":%s,\"minInteractions\":%s,\"topSize\":%s,\"minItemsToShow\":%s,\"lookbackDays\":%s,\"maxItemsPerUser\":%s}".formatted(
             window,
             minUsers,
             top,

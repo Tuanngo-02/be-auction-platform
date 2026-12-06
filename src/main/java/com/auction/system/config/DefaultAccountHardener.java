@@ -111,7 +111,7 @@ public class DefaultAccountHardener implements ApplicationRunner {
             throw new IllegalStateException("SUPER_ADMIN_PASSWORD phải từ " + MIN_PASSWORD_LENGTH + " đến 100 ký tự");
         }
         Optional<User> owner = userRepository.findOneByEmailIgnoreCase(superAdminEmail);
-        if (owner.isPresent() && !Objects.equals(owner.get().getId(), admin.getId())) {
+        if (owner.isPresent() && !Objects.equals(owner.orElseThrow().getId(), admin.getId())) {
             throw new IllegalStateException("SUPER_ADMIN_EMAIL đã được tài khoản khác sử dụng");
         }
     }

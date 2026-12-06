@@ -95,7 +95,7 @@ public class BiddingService {
         validateNotSeller(auction, bidder.getId());
 
         Optional<AuctionParticipation> existing = participationRepository.findByAuctionIdAndBidderId(auctionId, bidder.getId());
-        if (existing.isPresent() && !"CANCELLED".equalsIgnoreCase(existing.get().getEligibilityStatus())) {
+        if (existing.isPresent() && !"CANCELLED".equalsIgnoreCase(existing.orElseThrow().getEligibilityStatus())) {
             throw new BadRequestServiceException("Bạn đã đăng ký tham gia phiên đấu giá này", ENTITY_NAME, "alreadyregistered");
         }
 
@@ -180,7 +180,7 @@ public class BiddingService {
             .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
 
         Optional<Deposit> existingDeposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
-        if (existingDeposit.isPresent() && "LOCKED".equalsIgnoreCase(existingDeposit.get().getStatus())) {
+        if (existingDeposit.isPresent() && "LOCKED".equalsIgnoreCase(existingDeposit.orElseThrow().getStatus())) {
             throw new BadRequestServiceException("Bạn đã đặt cọc cho phiên đấu giá này", ENTITY_NAME, "alreadydeposited");
         }
 
@@ -390,7 +390,7 @@ public class BiddingService {
             String paymentStatus = null;
             String orderStatus = null;
             if (orderOpt.isPresent()) {
-                AuctionOrder order = orderOpt.get();
+                AuctionOrder order = orderOpt.orElseThrow();
                 Payment latestPayment = latestPaymentByOrder.get(order.getId());
                 if (latestPayment != null) {
                     String rawPay = latestPayment.getPaymentStatus();
@@ -504,9 +504,9 @@ public class BiddingService {
         Optional<Deposit> deposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId());
         if (
             participation.isEmpty() ||
-            !"ELIGIBLE".equalsIgnoreCase(participation.get().getEligibilityStatus()) ||
+            !"ELIGIBLE".equalsIgnoreCase(participation.orElseThrow().getEligibilityStatus()) ||
             deposit.isEmpty() ||
-            !"LOCKED".equalsIgnoreCase(deposit.get().getStatus())
+            !"LOCKED".equalsIgnoreCase(deposit.orElseThrow().getStatus())
         ) {
             sendBidError(username, auctionId, "DEPOSIT_REQUIRED", "Bạn cần đăng ký và khóa tiền cọc trước khi đặt giá");
             return;
@@ -522,9 +522,9 @@ public class BiddingService {
             return;
         }
 
-        boolean isSameTopBidder = previousTopBid.isPresent() && bidder.getId().equals(previousTopBid.get().getBidderId());
+        boolean isSameTopBidder = previousTopBid.isPresent() && bidder.getId().equals(previousTopBid.orElseThrow().getBidderId());
         BigDecimal amountToDeduct = isSameTopBidder
-            ? payload.getBidAmount().subtract(previousTopBid.get().getBidAmount())
+            ? payload.getBidAmount().subtract(previousTopBid.orElseThrow().getBidAmount())
             : payload.getBidAmount();
 
         Wallet bidderWallet = walletRepository.findByUserIdForUpdate(bidder.getId()).orElse(null);
@@ -538,7 +538,7 @@ public class BiddingService {
 
         WalletTransaction holdTx = new WalletTransaction();
         holdTx.setWalletId(bidderWallet.getId());
-        holdTx.setDepositId(deposit.get().getId());
+        holdTx.setDepositId(deposit.orElseThrow().getId());
         holdTx.setTransactionType("BID_HOLD");
         holdTx.setAmount(amountToDeduct);
         holdTx.setStatus("SUCCESS");
@@ -546,8 +546,8 @@ public class BiddingService {
         walletTransactionRepository.save(holdTx);
 
         if (previousTopBid.isPresent() && !isSameTopBidder) {
-            Long prevBidderId = previousTopBid.get().getBidderId();
-            BigDecimal prevAmount = previousTopBid.get().getBidAmount();
+            Long prevBidderId = previousTopBid.orElseThrow().getBidderId();
+            BigDecimal prevAmount = previousTopBid.orElseThrow().getBidAmount();
             walletRepository.findByUserIdForUpdate(prevBidderId).ifPresent(prevWallet -> {
                 prevWallet.setCoinBalance(prevWallet.getCoinBalance().add(prevAmount));
                 walletRepository.save(prevWallet);
@@ -593,8 +593,8 @@ public class BiddingService {
         newBidEvent.put("placedAt", bid.getPlacedAt().toString());
         sendAfterCommit(() -> messagingTemplate.convertAndSend("/topic/auction/" + auctionId, (Object) newBidEvent));
 
-        if (previousTopBid.isPresent() && !bidder.getId().equals(previousTopBid.get().getBidderId())) {
-            notifyOutbidUser(previousTopBid.get().getBidderId(), auctionId, bid.getBidAmount());
+        if (previousTopBid.isPresent() && !bidder.getId().equals(previousTopBid.orElseThrow().getBidderId())) {
+            notifyOutbidUser(previousTopBid.orElseThrow().getBidderId(), auctionId, bid.getBidAmount());
         }
     }
 

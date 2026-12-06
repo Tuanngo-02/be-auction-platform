@@ -10,7 +10,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -344,7 +343,7 @@ public class FileStorageService {
     private Path getStorageDir() {
         String configuredDir = applicationProperties.getFileStorage().getDir();
         String dir = StringUtils.isNotBlank(configuredDir) ? configuredDir : "./uploads";
-        return Paths.get(dir).toAbsolutePath().normalize();
+        return Path.of(dir).toAbsolutePath().normalize();
     }
 
     private String extractExtension(String filename) {

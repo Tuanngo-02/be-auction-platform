@@ -173,7 +173,7 @@ public class OrderReviewService {
             .findById(sellerId)
             .map(User::getFullName)
             .filter(StringUtils::isNotBlank)
-            .orElseGet(() -> String.format("Seller***%02d", Math.floorMod(sellerId, 100)));
+            .orElseGet(() -> "Seller***%02d".formatted(Math.floorMod(sellerId, 100)));
     }
 
     private User getCurrentUser() {

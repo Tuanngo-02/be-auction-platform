@@ -391,8 +391,8 @@ public class FinanceAdminService {
         String bidderName = null;
         if (order != null) {
             Optional<AuctionResult> resOpt = auctionResultRepository.findById(order.getAuctionId());
-            if (resOpt.isPresent() && resOpt.get().getWinningBidId() != null) {
-                Bid winBid = bidRepository.findById(resOpt.get().getWinningBidId()).orElse(null);
+            if (resOpt.isPresent() && resOpt.orElseThrow().getWinningBidId() != null) {
+                Bid winBid = bidRepository.findById(resOpt.orElseThrow().getWinningBidId()).orElse(null);
                 if (winBid != null) {
                     winningPrice = winBid.getBidAmount();
                     bidderName = userRepository
