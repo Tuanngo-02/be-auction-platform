@@ -148,3 +148,6 @@ Procfile        text
 *.otf           binary
 *.woff          binary
 *.woff2         binary
+
+# Production deploy files are copied as-is to a Linux server
+src/main/docker/prod/** text eol=lf
