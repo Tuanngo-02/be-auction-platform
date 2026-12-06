@@ -93,3 +93,8 @@ management:
   health:
     mail:
       enabled: false
+
+# Cổng Sandbox (giả lập) bật cho test: WalletIT nạp tiền qua cổng này
+payment:
+  sandbox:
+    enabled: true

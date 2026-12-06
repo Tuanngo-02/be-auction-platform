@@ -5,7 +5,10 @@ services:
     image: auctionsystem
     environment:
       - _JAVA_OPTIONS=-Xmx512m -Xms256m
-      - SPRING_PROFILES_ACTIVE=prod,api-docs,secret-samples
+      - SPRING_PROFILES_ACTIVE=prod,api-docs
+      # Khóa ký JWT riêng (openssl rand -base64 64), lấy từ biến môi trường / file .env cạnh file compose;
+      # không dùng khóa mẫu của profile secret-samples
+      - JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET=${JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET:?Set JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET (openssl rand -base64 64)}
       - MANAGEMENT_PROMETHEUS_METRICS_EXPORT_ENABLED=true
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgresql:5432/auctionSystem
       - SPRING_DATASOURCE_USERNAME=auctionSystem

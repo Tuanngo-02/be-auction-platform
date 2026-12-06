@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Khiếu nại chờ tiếp nhận cho Support Admin (TASK-009). Chỉ thêm dữ liệu, không đổi schema. -->
+    <changeSet id="20261129000011-1" author="claude" context="dev">
+        <insert tableName="complaint"><column name="id" valueNumeric="6001"/><column name="requester_id" valueNumeric="5"/><column name="auction_id" valueNumeric="1004"/><column name="complaint_content" value="Tôi bị trừ tiền cọc hai lần khi tham gia phiên đồng hồ Omega, đề nghị kiểm tra và hoàn lại."/><column name="created_at" valueDate="2026-11-28T09:10:00"/></insert>
+        <insert tableName="complaint"><column name="id" valueNumeric="6002"/><column name="requester_id" valueNumeric="3"/><column name="order_id" valueNumeric="2004"/><column name="complaint_content" value="Người mua thắng phiên nhưng quá hạn thanh toán 3 ngày, đề nghị hỗ trợ hủy đơn và mở lại phiên."/><column name="created_at" valueDate="2026-11-28T14:40:00"/></insert>
+        <insert tableName="complaint"><column name="id" valueNumeric="6003"/><column name="requester_id" valueNumeric="4"/><column name="auction_id" valueNumeric="1"/><column name="complaint_content" value="Ảnh sản phẩm Rolex trong phiên khác với ảnh người bán gửi riêng, nghi ngờ không đúng hàng."/><column name="created_at" valueDate="2026-11-29T02:05:00"/></insert>
+    </changeSet>
+
+    <changeSet id="20261129000011-2" author="claude" context="dev" dbms="postgresql">
+        <sql>SELECT setval(pg_get_serial_sequence('complaint', 'id'), COALESCE((SELECT MAX(id) FROM complaint), 1));</sql>
+    </changeSet>
+</databaseChangeLog>

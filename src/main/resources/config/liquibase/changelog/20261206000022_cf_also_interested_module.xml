@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- "Người xem phiên này cũng quan tâm" (CF item-based, Jaccard trên user_event). -->
+    <changeSet id="20261206000022-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('cf.window_hours', '24'),
+                ('cf.min_interactions', '5'),
+                ('cf.top_size', '10'),
+                ('cf.min_items_to_show', '3'),
+                ('cf.lookback_days', '30'),
+                ('cf.max_items_per_user', '50')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>DELETE FROM system_configuration WHERE config_key LIKE 'cf.%';</sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Lọc hành vi trong N ngày gần nhất. -->
+    <changeSet id="20261206000022-2" author="auction-system">
+        <createIndex tableName="user_event" indexName="ix_user_event_created_at">
+            <column name="created_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

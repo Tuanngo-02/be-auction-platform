@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261129000008-1" author="antigravity" context="dev">
+        <!-- 8 thông báo mẫu cho seller id 3 (id >= 3000), đủ 8 loại, trộn đã đọc/chưa đọc, tháng 11/2026 -->
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3001"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="MODERATION"/>
+            <column name="content" value="Sản phẩm Đồng hồ Longines Master Collection Moonphase 40mm đã được kiểm duyệt và phê duyệt."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-02 10:15:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3002"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="AUCTION_STARTING"/>
+            <column name="content" value="Phiên đấu giá #2001 cho sản phẩm Đồng hồ Longines Master Collection sắp bắt đầu trong 30 phút."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-03 07:30:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3003"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="AUCTION_ENDING"/>
+            <column name="content" value="Phiên đấu giá #2001 sẽ kết thúc sau 15 phút nữa. Hiện có 4 lượt trả giá hợp lệ."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-06 17:45:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3004"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="PAYMENT"/>
+            <column name="content" value="Đơn hàng #2001 đã được người mua thanh toán thành công số tiền 18.000.000 VND."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-06 19:05:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3005"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="OUTBID"/>
+            <column name="content" value="Bạn vừa bị vượt giá tại phiên đấu giá Đồng hồ Rolex Datejust 36mm đang theo dõi."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-14 14:20:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3006"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="AUCTION_WON"/>
+            <column name="content" value="Phiên đấu giá #2003 đã kết thúc với người thắng cuộc ở mức giá 32.000.000 VND."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-20 18:02:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3007"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="SUPPORT_RESPONSE"/>
+            <column name="content" value="Bộ phận hỗ trợ đã phản hồi yêu cầu tra soát phí sàn kỳ tháng 11 của bạn."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-24 09:40:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3008"/>
+            <column name="recipient_id" valueNumeric="3"/>
+            <column name="notification_type" value="SYSTEM"/>
+            <column name="content" value="Hệ thống sẽ bảo trì định kỳ từ 02:00 đến 03:00 ngày 30/11/2026 (UTC)."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-28 08:00:00"/>
+        </insert>
+
+        <!-- 8 thông báo mẫu cho bidder id 4 (id >= 3000), đủ 8 loại, trộn đã đọc/chưa đọc, tháng 11/2026 -->
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3009"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="AUCTION_STARTING"/>
+            <column name="content" value="Phiên đấu giá #2001 Đồng hồ Longines Master Collection bạn quan tâm sắp bắt đầu."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-03 07:35:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3010"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="OUTBID"/>
+            <column name="content" value="Có người trả giá cao hơn bạn tại phiên đấu giá #1 Đồng hồ Rolex Datejust 36mm."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-05 16:10:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3011"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="AUCTION_ENDING"/>
+            <column name="content" value="Phiên đấu giá #2001 sắp đóng trong 10 phút. Bạn đang dẫn đầu với mức giá 18.000.000 VND."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-06 17:50:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3012"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="AUCTION_WON"/>
+            <column name="content" value="Chúc mừng bạn đã thắng phiên đấu giá #2003 Laptop ThinkPad X1 Carbon Gen 12."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-20 18:05:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3013"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="PAYMENT"/>
+            <column name="content" value="Thanh toán 32.000.000 VND cho đơn hàng #2003 đã được ghi nhận thành công."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-20 19:20:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3014"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="MODERATION"/>
+            <column name="content" value="Báo cáo của bạn về thông tin bảo hành tại phiên đấu giá #1 đã được quản trị viên tiếp nhận."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-22 11:15:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3015"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="SUPPORT_RESPONSE"/>
+            <column name="content" value="Khiếu nại #1 về hóa đơn điện tử VAT đã được giải quyết và gửi tới email của bạn."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-25 15:30:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="3016"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="SYSTEM"/>
+            <column name="content" value="Chính sách hoàn cọc tự động sau khi kết thúc phiên đấu giá đã được cập nhật."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-27 10:00:00"/>
+        </insert>
+    </changeSet>
+
+    <!-- Đồng bộ lại sequence cho PostgreSQL sau khi insert ID mẫu >= 3000 -->
+    <changeSet id="20261129000008-2" author="antigravity" context="dev" dbms="postgresql">
+        <sql>
+            SELECT setval(pg_get_serial_sequence('notification', 'id'), COALESCE((SELECT MAX(id) FROM notification), 1));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

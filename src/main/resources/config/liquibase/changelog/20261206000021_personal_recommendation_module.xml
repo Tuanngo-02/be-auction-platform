@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- "Dành cho bạn": tham số cá nhân hóa (lịch sử hành vi + sở thích chọn lần đầu). -->
+    <changeSet id="20261206000021-1" author="auction-system">
+        <sql>
+            INSERT INTO system_configuration (config_key, config_value) VALUES
+                ('personal.half_life_actions', '1'),
+                ('personal.max_history', '10'),
+                ('personal.weight.category', '0.05'),
+                ('personal.weight.brand', '0.1'),
+                ('personal.min_actions', '1'),
+                ('personal.top_size', '10'),
+                ('personal.event.bid', '5'),
+                ('personal.event.join', '4'),
+                ('personal.event.watch', '3'),
+                ('personal.event.view', '1'),
+                ('personal.interests.max_categories', '5')
+            ON CONFLICT (config_key) DO NOTHING;
+        </sql>
+        <rollback>
+            <sql>DELETE FROM system_configuration WHERE config_key LIKE 'personal.%';</sql>
+        </rollback>
+    </changeSet>
+
+    <!-- Vector sở thích của người dùng (văn bản: tên danh mục đã chọn + từ khóa), cùng cấu trúc product_embedding. -->
+    <changeSet id="20261206000021-2" author="auction-system">
+        <createTable tableName="user_interest_embedding">
+            <column name="user_id" type="bigint">
+                <constraints primaryKey="true" nullable="false" primaryKeyName="pk_user_interest_embedding"/>
+            </column>
+            <column name="model" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_hash" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="embedding" type="REAL[]">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp" defaultValueComputed="(now() AT TIME ZONE 'utc')">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="user_interest_embedding"
+            baseColumnNames="user_id"
+            constraintName="fk_user_interest_embedding_user"
+            referencedTableName="jhi_user"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+    </changeSet>
+</databaseChangeLog>

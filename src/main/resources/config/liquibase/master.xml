@@ -12,6 +12,32 @@
     <property name="timeType" value="time(6)" dbms="postgresql"/>
 
     <include file="config/liquibase/changelog/00000000000000_initial_schema.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261126000001_user_seller_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261126000002_user_seller_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261126000003_full_schema_all_tables.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261126000004_full_seed_data_all_tables.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261127000005_add_super_admin_role.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000006_seller_auction_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000007_seller_order_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000008_notification_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000009_user_dispute_review_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000010_auction_admin_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261129000011_support_admin_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261130000012_wallet_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261202000013_align_order_payment_statuses.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261202000014_finance_admin_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261202000015_admin_accounts_seed_data.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000016_popularity_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000017_user_event_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000018_watchlist_created_at.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000019_category_catalog.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000020_content_based_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000021_personal_recommendation_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000022_cf_also_interested_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000023_cf_category_affinity_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000024_content_category_weight.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000025_diversity_price_module.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261207000004_product_support_integrity.xml" relativeToChangelogFile="false"/>
     <!-- jhipster-needle-liquibase-add-changelog - JHipster will add liquibase changelogs here -->
     <!-- jhipster-needle-liquibase-add-constraints-changelog - JHipster will add liquibase constraints changelogs here -->
     <!-- jhipster-needle-liquibase-add-incremental-changelog - JHipster will add incremental liquibase changelogs here -->

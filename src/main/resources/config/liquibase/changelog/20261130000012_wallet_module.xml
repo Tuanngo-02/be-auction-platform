@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Module Ví (WAL-01..07): bổ sung cột cho nạp tiền qua cổng thanh toán và rút tiền về ngân hàng.
+        Không tạo bảng mới.
+    -->
+    <changeSet id="20261130000012-1" author="claude">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="wallet_transaction" columnName="reference_code"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="wallet_transaction">
+            <column name="reference_code" type="varchar(64)"/>
+            <column name="gateway" type="varchar(30)"/>
+            <column name="description" type="varchar(255)"/>
+            <column name="withdrawal_request_id" type="bigint"/>
+            <column name="updated_at" type="timestamp"/>
+        </addColumn>
+        <addUniqueConstraint tableName="wallet_transaction" columnNames="reference_code"
+                             constraintName="ux_wtx_reference_code"/>
+        <addForeignKeyConstraint baseColumnNames="withdrawal_request_id" baseTableName="wallet_transaction"
+                                 constraintName="fk_wtx_withdrawal"
+                                 referencedColumnNames="id" referencedTableName="withdrawal_request"/>
+
+        <addColumn tableName="withdrawal_request">
+            <column name="bank_name" type="varchar(100)"/>
+            <column name="bank_account_number" type="varchar(30)"/>
+            <column name="bank_account_holder" type="varchar(100)"/>
+            <column name="reject_reason" type="varchar(500)"/>
+            <column name="processed_at" type="timestamp"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- Dữ liệu mẫu cho màn hình ví: lịch sử nạp tiền + thông tin ngân hàng của yêu cầu rút có sẵn. -->
+    <changeSet id="20261130000012-2" author="claude" context="dev">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM wallet_transaction WHERE id = 7001</sqlCheck>
+        </preConditions>
+        <update tableName="withdrawal_request">
+            <column name="bank_name" value="Vietcombank"/>
+            <column name="bank_account_number" value="0071000123456"/>
+            <column name="bank_account_holder" value="NGUYEN VAN BAN"/>
+            <where>id = 1</where>
+        </update>
+        <insert tableName="wallet_transaction">
+            <column name="id" valueNumeric="7001"/>
+            <column name="wallet_id" valueNumeric="4"/>
+            <column name="transaction_type" value="TOPUP"/>
+            <column name="amount" valueNumeric="20000000"/>
+            <column name="status" value="SUCCESS"/>
+            <column name="reference_code" value="TOP-20261120-A1B2C3"/>
+            <column name="gateway" value="SANDBOX"/>
+            <column name="description" value="Nạp tiền vào ví qua cổng Sandbox"/>
+            <column name="created_at" valueDate="2026-11-20T09:15:00"/>
+            <column name="updated_at" valueDate="2026-11-20T09:15:30"/>
+        </insert>
+        <insert tableName="wallet_transaction">
+            <column name="id" valueNumeric="7002"/>
+            <column name="wallet_id" valueNumeric="4"/>
+            <column name="transaction_type" value="TOPUP"/>
+            <column name="amount" valueNumeric="500000"/>
+            <column name="status" value="FAILED"/>
+            <column name="reference_code" value="TOP-20261122-D4E5F6"/>
+            <column name="gateway" value="SANDBOX"/>
+            <column name="description" value="Nạp tiền vào ví qua cổng Sandbox"/>
+            <column name="created_at" valueDate="2026-11-22T20:05:00"/>
+            <column name="updated_at" valueDate="2026-11-22T20:06:00"/>
+        </insert>
+        <insert tableName="wallet_transaction">
+            <column name="id" valueNumeric="7003"/>
+            <column name="wallet_id" valueNumeric="4"/>
+            <column name="deposit_id" valueNumeric="2"/>
+            <column name="transaction_type" value="DEPOSIT_RELEASE"/>
+            <column name="amount" valueNumeric="2000000"/>
+            <column name="status" value="SUCCESS"/>
+            <column name="description" value="Hoàn tiền cọc phiên #AUC-2"/>
+            <column name="created_at" valueDate="2026-11-24T10:00:00"/>
+            <column name="updated_at" valueDate="2026-11-24T10:00:00"/>
+        </insert>
+        <sql>
+            SELECT setval(pg_get_serial_sequence('wallet_transaction', 'id'), (SELECT MAX(id) FROM wallet_transaction));
+            SELECT setval(pg_get_serial_sequence('withdrawal_request', 'id'), COALESCE((SELECT MAX(id) FROM withdrawal_request), 1));
+            SELECT setval(pg_get_serial_sequence('deposit', 'id'), COALESCE((SELECT MAX(id) FROM deposit), 1));
+            SELECT setval(pg_get_serial_sequence('wallet', 'id'), COALESCE((SELECT MAX(id) FROM wallet), 1));
+        </sql>
+    </changeSet>
+</databaseChangeLog>

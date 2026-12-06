@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Thời điểm người dùng thêm phiên vào danh sách yêu thích (phục vụ phân tích hành vi / Phiên hot).
+        Cột có DEFAULT giờ UTC (đồng bộ hibernate.jdbc.time_zone = UTC) nên code hiện có (entity Watchlist) không cần sửa; các dòng cũ nhận thời điểm chạy migration.
+    -->
+    <changeSet id="20261206000018-1" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="watchlist" columnName="created_at"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="watchlist">
+            <column name="created_at" type="timestamp" defaultValueComputed="(now() AT TIME ZONE 'utc')">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

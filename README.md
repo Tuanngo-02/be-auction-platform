@@ -1,171 +1,234 @@
-# auctionSystem
+# Auction Platform — Backend
 
-This application was generated using JHipster 9.4.0, you can find documentation and help at [https://www.jhipster.tech/documentation-archive/v9.4.0](https://www.jhipster.tech/documentation-archive/v9.4.0).
+> Backend cho nền tảng đấu giá trực tuyến (đồ án tốt nghiệp), xây dựng bằng **Spring Boot + JHipster 9.4.0**.
 
-## Project Structure
+![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.x-6DB33F?logo=springboot)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
+![JHipster](https://img.shields.io/badge/JHipster-9.4.0-3E8ACC)
 
-Node is required for generation and recommended for development. `package.json` is always generated for a better development experience with prettier, commit hooks, scripts and so on.
+Frontend nằm ở repo riêng: [`fe-auction-platform`](https://github.com/Tuanngo-02/fe-auction-platform).
 
-In the project root, JHipster generates configuration files for tools like git, prettier, eslint, husky, and others that are well known and you can find references in the web.
+## Mục lục
 
-`/src/*` structure follows default Java structure.
+- [Video giới thiệu](#video-giới-thiệu)
+- [Tính năng chính](#tính-năng-chính)
+- [Công nghệ sử dụng](#công-nghệ-sử-dụng)
+- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+- [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
+- [Cài đặt và chạy](#cài-đặt-và-chạy)
+- [Cấu hình](#cấu-hình)
+- [Tài liệu API](#tài-liệu-api)
+- [Kiểm thử và chất lượng mã](#kiểm-thử-và-chất-lượng-mã)
+- [Build và triển khai](#build-và-triển-khai)
+- [Quy ước phát triển](#quy-ước-phát-triển)
+- [Tài liệu tham khảo](#tài-liệu-tham-khảo)
 
-- `.yo-rc.json` - Yeoman configuration file
-  JHipster configuration is stored in this file at `generator-jhipster` key. You may find `generator-jhipster-*` for specific blueprints configuration.
-- `.yo-resolve` (optional) - Yeoman conflict resolver
-  Allows to use a specific action when conflicts are found skipping prompts for files that matches a pattern. Each line should match `[pattern] [action]` with pattern been a [Minimatch](https://github.com/isaacs/minimatch#minimatch) pattern and action been one of skip (default if omitted) or force. Lines starting with `#` are considered comments and are ignored.
-- `.jhipster/*.json` - JHipster entity configuration files
-- `/src/main/docker` - Docker configurations for the application and services that the application depends on
+## Video giới thiệu
 
-## Development
 
-To start your application in the dev profile, run:
+https://github.com/user-attachments/assets/c7676b8a-dd2c-43ee-bf57-2f05fe0df0a7
 
-```bash
-./mvnw
+
+
+
+
+## Tính năng chính
+
+| Nhóm | Mô tả |
+| --- | --- |
+| **Xác thực & phân quyền** | Đăng ký, xác thực email bằng OTP, đăng nhập JWT, refresh token, quên/đặt lại mật khẩu, quản lý phiên đăng nhập, phân quyền theo vai trò (Bidder, Seller, Admin). |
+| **Người dùng** | Hồ sơ cá nhân, sổ địa chỉ, đổi mật khẩu, lịch sử hoạt động, đăng ký xác minh người bán. |
+| **Người bán** | Quản lý sản phẩm và hình ảnh, tạo/gửi duyệt phiên đấu giá, quản lý đơn hàng, thống kê doanh thu. |
+| **Đấu giá** | Danh sách và chi tiết phiên đấu giá công khai, đặt giá an toàn khi đồng thời, lịch sử bid, kết quả phiên. |
+| **Đơn hàng & hậu mãi** | Đánh giá đơn hàng, khiếu nại, yêu cầu hoàn tiền. |
+| **Quản trị** | Kiểm duyệt sản phẩm/phiên đấu giá (duyệt, tạm dừng, tiếp tục, hủy), xử lý khiếu nại và báo cáo, cảnh báo gian lận, thống kê tổng quan. |
+| **Thông báo** | Thông báo trong ứng dụng (đếm chưa đọc, đánh dấu đã đọc) và email. |
+| **Tệp tin** | Upload và phục vụ tệp (ảnh sản phẩm, minh chứng) lưu trên đĩa cục bộ. |
+
+## Công nghệ sử dụng
+
+- **Ngôn ngữ / framework:** Java 21, Spring Boot, Spring Security (OAuth2 Resource Server + JWT), Spring Data JPA, Hibernate
+- **Cơ sở dữ liệu:** PostgreSQL, migration bằng Liquibase
+- **Cache:** Redis
+- **Mapping / validation:** MapStruct, Jakarta Validation
+- **Email:** Spring Mail + Thymeleaf template
+- **Tài liệu API:** springdoc-openapi (OpenAPI 3)
+- **Build / công cụ:** Maven Wrapper, Node.js (Prettier, Husky, lint-staged), Checkstyle, SonarQube
+- **Hạ tầng:** Docker, Docker Compose, GitHub Actions
+
+## Cấu trúc thư mục
+
+```text
+be-auction-platform/
+├── .ai/                      # Hợp đồng API, kế hoạch và tài liệu quy trình phát triển
+│   └── API_CONTRACT.md       # Nguồn chuẩn hợp đồng API giữa BE và FE
+├── .github/workflows/        # Pipeline CI/CD
+├── docs/media/               # Video, hình ảnh dùng trong tài liệu
+├── src/
+│   ├── main/
+│   │   ├── docker/           # Docker Compose: PostgreSQL, Redis, monitoring, Sonar...
+│   │   ├── java/com/auction/system/
+│   │   │   ├── config/       # Cấu hình Spring (security, cache, Jackson...)
+│   │   │   ├── domain/       # Entity JPA và enum
+│   │   │   ├── repository/   # Spring Data repository
+│   │   │   ├── security/     # JWT, phân quyền, tiện ích bảo mật
+│   │   │   ├── service/      # Nghiệp vụ, DTO và MapStruct mapper
+│   │   │   └── web/rest/     # REST controller, xử lý lỗi, view model
+│   │   └── resources/
+│   │       ├── config/       # application*.yml, changelog Liquibase
+│   │       ├── i18n/         # Thông điệp đa ngôn ngữ (vi)
+│   │       └── templates/    # Template email
+│   └── test/                 # Unit test và integration test
+├── Dockerfile
+├── pom.xml
+└── package.json
 ```
 
-For further instructions on how to develop with JHipster, have a look at [Using JHipster in development][].
+Kiến trúc phân lớp: `domain` → `repository` → `service` (+ `dto`, `mapper`) → `web/rest`. REST API luôn trả DTO, không trả entity trực tiếp.
 
-## Building for production
+## Yêu cầu hệ thống
 
-### Packaging as jar
+| Công cụ | Phiên bản |
+| --- | --- |
+| JDK | 21 |
+| Node.js | 24.21+ (chỉ cần cho Prettier/Husky) |
+| Docker & Docker Compose | Bản mới nhất |
+| PostgreSQL, Redis | Chạy qua Docker Compose (xem bên dưới) |
 
-To build the final jar and optimize the auctionSystem application for production, run:
+## Cài đặt và chạy
 
-```bash
-./mvnw -Pprod clean verify
-```
+1. **Clone repo**
 
-To ensure everything worked, run:
+   ```bash
+   git clone https://github.com/Tuanngo-02/be-auction-platform.git
+   cd be-auction-platform
+   git checkout dev
+   ```
 
-```bash
-java -jar target/*.jar
-```
+2. **Tạo file môi trường**
 
-Refer to [Using JHipster in production][] for more details.
+   ```bash
+   cp .env.example .env
+   ```
 
-### Packaging as war
+   Điền `SPRING_MAIL_USERNAME` và `SPRING_MAIL_PASSWORD` (Gmail + App Password 16 ký tự) để gửi email OTP.
 
-To package your application as a war in order to deploy it to an application server, run:
+3. **Khởi động PostgreSQL và Redis**
 
-```bash
-./mvnw -Pprod,war clean verify
-```
+   ```bash
+   docker compose -f src/main/docker/services.yml up -d
+   ```
 
-### JHipster Control Center
+4. **Cài công cụ Node (tùy chọn, để dùng Prettier và git hooks)**
 
-JHipster Control Center can help you manage and control your application(s). You can start a local control center server (accessible on http://localhost:7419) with:
+   ```bash
+   npm install
+   ```
 
-```bash
-docker compose -f src/main/docker/jhipster-control-center.yml up
-```
+5. **Chạy ứng dụng ở profile `dev`**
 
-## Testing
+   ```bash
+   ./mvnw          # Windows: mvnw.cmd
+   ```
 
-### Spring Boot tests
+   Ứng dụng chạy tại `http://localhost:8081`.
 
-To launch your application's tests, run:
-
-```bash
-./mvnw verify
-```
-
-## Others
-
-### Code quality using Sonar
-
-Sonar is used to analyse code quality. You can start a local Sonar server (accessible on http://localhost:9001) with:
-
-```bash
-docker compose -f src/main/docker/sonar.yml up -d
-```
-
-Note: we have turned off forced authentication redirect for UI in [src/main/docker/sonar.yml](src/main/docker/sonar.yml) for out of the box experience while trying out SonarQube, for real use cases turn it back on.
-
-You can run a Sonar analysis with using the [sonar-scanner](https://docs.sonarqube.org/display/SCAN/Analyzing+with+SonarQube+Scanner) or by using the maven plugin.
-
-Then, run a Sonar analysis:
-
-```bash
-./mvnw -Pprod clean verify sonar:sonar -Dsonar.login=admin -Dsonar.password=admin
-```
-
-If you need to re-run the Sonar phase, please be sure to specify at least the `initialize` phase since Sonar properties are loaded from the sonar-project.properties file.
-
-```bash
-./mvnw initialize sonar:sonar -Dsonar.login=admin -Dsonar.password=admin
-```
-
-Additionally, Instead of passing `sonar.password` and `sonar.login` as CLI arguments, these parameters can be configured from [sonar-project.properties](sonar-project.properties) as shown below:
-
-```bash
-sonar.login=admin
-sonar.password=admin
-```
-
-For more information, refer to the [Code quality page][].
-
-### Docker Compose support
-
-JHipster generates a number of Docker Compose configuration files in the [src/main/docker/](src/main/docker/) folder to launch required third party services.
-
-For example, to start required services in Docker containers, run:
-
-```bash
-docker compose -f src/main/docker/services.yml up -d
-```
-
-To stop and remove the containers, run:
+Dừng các service phụ trợ:
 
 ```bash
 docker compose -f src/main/docker/services.yml down
 ```
 
-[Spring Docker Compose Integration](https://docs.spring.io/spring-boot/reference/features/dev-services.html) is enabled by default. It's possible to disable it in `application.yml`:
+## Cấu hình
 
-```yaml
-spring:
-  ...
-  docker:
-    compose:
-      enabled: false
+| Biến / thuộc tính | Mô tả |
+| --- | --- |
+| `SPRING_MAIL_USERNAME` | Tài khoản Gmail gửi email OTP/thông báo |
+| `SPRING_MAIL_PASSWORD` | App Password của Gmail |
+| `SPRING_PROFILES_ACTIVE` | Profile chạy (`dev`, `prod`, `api-docs`...) |
+| `application.file-storage.dir` | Thư mục lưu file upload (mặc định `./uploads`) |
+
+Cấu hình chi tiết nằm trong `src/main/resources/config/application*.yml`. Không commit secret thật vào repo.
+
+## Tài liệu API
+
+- **Hợp đồng API (nguồn chuẩn cho FE):** [`.ai/API_CONTRACT.md`](.ai/API_CONTRACT.md)
+- **OpenAPI:** bật profile `api-docs`, sau đó truy cập `http://localhost:8081/v3/api-docs`
+
+Định dạng phản hồi chuẩn:
+
+```json
+{
+  "statusCode": 200,
+  "message": "Success",
+  "data": {}
+}
 ```
 
-You can also fully dockerize your application and all the services that it depends on.
-To achieve this, first build a Docker image of your app by running:
+Các nhóm endpoint chính:
+
+| Prefix | Chức năng |
+| --- | --- |
+| `/api/auth` | Đăng ký, OTP, đăng nhập, refresh token, quên mật khẩu |
+| `/api/users/me` | Hồ sơ, địa chỉ, phiên đăng nhập, khiếu nại của người dùng |
+| `/api/sellers` | Hồ sơ người bán, xác minh người bán |
+| `/api/seller/products`, `/api/seller/auctions` | Quản lý sản phẩm và phiên đấu giá của người bán |
+| `/api/seller/orders`, `/api/seller/statistics` | Đơn hàng và thống kê doanh thu |
+| `/api/auctions` | Phiên đấu giá công khai, đặt giá, kết quả |
+| `/api/orders/{orderId}/reviews` | Đánh giá đơn hàng |
+| `/api/me/notifications`, `/api/me/refunds` | Thông báo, hoàn tiền |
+| `/api/categories`, `/api/files` | Danh mục, upload/tải tệp |
+| `/api/admin/**` | Kiểm duyệt, hỗ trợ, khiếu nại, gian lận, thống kê |
+
+## Kiểm thử và chất lượng mã
 
 ```bash
-npm run java:docker
+./mvnw -ntp verify                            # Chạy toàn bộ test
+./mvnw -ntp test -Dtest=TenClassTest          # Chạy một class test
+./mvnw -ntp checkstyle:check                  # Kiểm tra Checkstyle
+npm run prettier:format                       # Định dạng mã
 ```
 
-Or build an arm64 Docker image when using an arm64 processor OS, i.e., Apple Silicon chips (M*), running:
+Phân tích SonarQube cục bộ:
 
 ```bash
-npm run java:docker:arm64
+docker compose -f src/main/docker/sonar.yml up -d
+./mvnw -Pprod clean verify sonar:sonar
 ```
 
-Then run:
+## Build và triển khai
+
+**Đóng gói JAR production**
 
 ```bash
-docker compose -f src/main/docker/app.yml up -d
+./mvnw -Pprod clean verify
+java -jar target/*.jar
 ```
 
-For more information refer to [Docker and Docker-Compose](https://www.jhipster.tech/documentation-archive/v9.4.0/docker-compose/), this page also contains information on the Docker Compose sub-generator (`jhipster docker-compose`), which is able to generate Docker configurations for one or several JHipster applications.
+**Docker**
 
-## Continuous Integration (optional)
+```bash
+docker build -t auction-backend .
+docker run -p 8080:8080 --env-file .env auction-backend
+```
 
-To configure CI for your project, run the ci-cd sub-generator (`jhipster ci-cd`), this will let you generate configuration files for a number of Continuous Integration systems. Consult the [Setting up Continuous Integration](https://www.jhipster.tech/documentation-archive/v9.4.0/setting-up-ci/) page for more information.
+Image chạy với profile `prod,api-docs` và mở cổng `8080`.
 
-## References
+**CI/CD:** GitHub Actions ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)) chạy Checkstyle, build và test khi push hoặc mở pull request vào `main`.
 
-- [JHipster Homepage and latest documentation](https://www.jhipster.tech/)
-- [JHipster 9.4.0 archive](https://www.jhipster.tech/documentation-archive/v9.4.0)
-- [Using JHipster in development](https://www.jhipster.tech/documentation-archive/v9.4.0/development/)
-- [Using Docker and Docker-Compose](https://www.jhipster.tech/documentation-archive/v9.4.0/docker-compose)
-- [Using JHipster in production](https://www.jhipster.tech/documentation-archive/v9.4.0/production/)
-- [Running tests page](https://www.jhipster.tech/documentation-archive/v9.4.0/running-tests/)
-- [Code quality page](https://www.jhipster.tech/documentation-archive/v9.4.0/code-quality/)
-- [Setting up Continuous Integration](https://www.jhipster.tech/documentation-archive/v9.4.0/setting-up-ci/)
-- [Node.js](https://nodejs.org/)
-- [NPM](https://www.npmjs.com/)
+## Quy ước phát triển
+
+- Mỗi thay đổi schema cần một changelog Liquibase mới trong `src/main/resources/config/liquibase/changelog/` và được include trong `master.xml`; không sửa changelog đã tồn tại.
+- Phân quyền bằng `@PreAuthorize` / `AuthoritiesConstants`; kiểm tra quyền sở hữu tài nguyên ở tầng service.
+- Tiền tệ dùng `BigDecimal`, thời gian dùng `Instant` (UTC).
+- Logic đấu giá (đặt giá, đóng phiên) phải an toàn khi đồng thời và có test.
+- Thay đổi API phải cập nhật [`.ai/API_CONTRACT.md`](.ai/API_CONTRACT.md) trong cùng task.
+- Nhánh: `main` (ổn định) ← `dev` (tích hợp) ← `feature/*`, `fix/*`.
+
+## Tài liệu tham khảo
+
+- [JHipster 9.4.0 documentation](https://www.jhipster.tech/documentation-archive/v9.4.0)
+- [Spring Boot Reference](https://docs.spring.io/spring-boot/reference/)
+- [Liquibase](https://docs.liquibase.com/)

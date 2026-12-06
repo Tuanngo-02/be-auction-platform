@@ -150,6 +150,10 @@ spring:
         jwt:
           authority-prefix: ''
           authorities-claim-name: auth
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 16MB
   task:
     execution:
       thread-name-prefix: auction-system-task-
@@ -172,6 +176,8 @@ server:
     session:
       cookie:
         http-only: true
+  tomcat:
+    max-swallow-size: 25MB
 
 springdoc:
   show-actuator: true
@@ -215,4 +221,27 @@ jhipster:
 # https://www.jhipster.tech/common-application-properties/
 # ===================================================================
 
-# application:
+application:
+  file-storage:
+    dir: ./uploads
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    upload-preset: ${CLOUDINARY_UPLOAD_PRESET:auction-system}
+    folder-prefix: auctionhub
+  ai-image:
+    enabled: ${AI_IMAGE_CHECK_ENABLED:false}
+    service-url: ${AI_IMAGE_SERVICE_URL:http://localhost:8000}
+    threshold: ${AI_IMAGE_THRESHOLD:0.85}
+    timeout-ms: ${AI_IMAGE_TIMEOUT_MS:15000}
+  popularity:
+    refresh-ms: ${POPULARITY_REFRESH_MS:300000}
+  cf:
+    refresh-ms: ${CF_REFRESH_MS:900000}
+    category-refresh-ms: ${CF_CATEGORY_REFRESH_MS:3600000}
+  ai-recommend:
+    enabled: ${AI_RECOMMEND_ENABLED:false}
+    service-url: ${AI_RECOMMEND_SERVICE_URL:http://localhost:8001}
+    timeout-ms: ${AI_RECOMMEND_TIMEOUT_MS:10000}
+    sync-ms: ${AI_RECOMMEND_SYNC_MS:120000}

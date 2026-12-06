@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -128,8 +129,9 @@ class DomainUserDetailsServiceIT {
     }
 
     @Test
-    void assertThatUserNotActivatedExceptionIsThrownForNotActivatedUsers() {
-        assertThatExceptionOfType(UserNotActivatedException.class).isThrownBy(() ->
+    void assertThatNotActivatedUserIsTreatedAsNotFound() {
+        // Không lộ trạng thái "chưa kích hoạt" trước khi kiểm tra mật khẩu
+        assertThatExceptionOfType(UsernameNotFoundException.class).isThrownBy(() ->
             domainUserDetailsService.loadUserByUsername(USER_THREE_LOGIN)
         );
     }

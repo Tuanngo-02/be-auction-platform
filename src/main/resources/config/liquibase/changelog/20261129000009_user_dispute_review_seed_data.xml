@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261129000009-1" author="antigravity" context="dev">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM jhi_user WHERE id IN (1100, 1101)</sqlCheck>
+        </preConditions>
+        <!-- Tài khoản quản trị phiên đấu giá và hỗ trợ (mật khẩu: user) -->
+        <insert tableName="jhi_user">
+            <column name="id" valueNumeric="1100"/>
+            <column name="login" value="auction.admin@auctionhub.vn"/>
+            <column name="password_hash" value="$2a$10$VEjxo0jq2YG9Rbk2HmX9S.k1uZBGYUHdUcid3g/vfiEl7lwWgOH/K"/>
+            <column name="first_name" value="Quản trị"/>
+            <column name="last_name" value="Đấu giá"/>
+            <column name="full_name" value="Quản trị Đấu giá"/>
+            <column name="email" value="auction.admin@auctionhub.vn"/>
+            <column name="phone" value="0905110000"/>
+            <column name="activated" valueBoolean="true"/>
+            <column name="email_verified" valueBoolean="true"/>
+            <column name="account_status" value="ACTIVE"/>
+            <column name="seller_verification_status" value="UNVERIFIED"/>
+            <column name="reputation" value="5.0"/>
+            <column name="lang_key" value="vi"/>
+            <column name="created_by" value="system"/>
+            <column name="last_modified_by" value="system"/>
+        </insert>
+        <insert tableName="jhi_user_authority">
+            <column name="user_id" valueNumeric="1100"/>
+            <column name="authority_name" value="ROLE_AUCTION_ADMIN"/>
+        </insert>
+
+        <insert tableName="jhi_user">
+            <column name="id" valueNumeric="1101"/>
+            <column name="login" value="support.admin@auctionhub.vn"/>
+            <column name="password_hash" value="$2a$10$VEjxo0jq2YG9Rbk2HmX9S.k1uZBGYUHdUcid3g/vfiEl7lwWgOH/K"/>
+            <column name="first_name" value="Chuyên viên"/>
+            <column name="last_name" value="Hỗ trợ"/>
+            <column name="full_name" value="Chuyên viên Hỗ trợ"/>
+            <column name="email" value="support.admin@auctionhub.vn"/>
+            <column name="phone" value="0905110100"/>
+            <column name="activated" valueBoolean="true"/>
+            <column name="email_verified" valueBoolean="true"/>
+            <column name="account_status" value="ACTIVE"/>
+            <column name="seller_verification_status" value="UNVERIFIED"/>
+            <column name="reputation" value="5.0"/>
+            <column name="lang_key" value="vi"/>
+            <column name="created_by" value="system"/>
+            <column name="last_modified_by" value="system"/>
+        </insert>
+        <insert tableName="jhi_user_authority">
+            <column name="user_id" valueNumeric="1101"/>
+            <column name="authority_name" value="ROLE_SUPPORT_ADMIN"/>
+        </insert>
+
+        <!-- 1 đơn COMPLETED chưa review giữa seller id 3 và bidder id 4 (id >= 4000) -->
+        <insert tableName="product">
+            <column name="id" valueNumeric="4001"/>
+            <column name="seller_id" valueNumeric="3"/>
+            <column name="category_id" valueNumeric="1"/>
+            <column name="product_information" value="Đồng hồ Seiko Presage Cocktail Time SRPB41J1 Fullbox"/>
+            <column name="condition" value="LIKE_NEW"/>
+            <column name="approval_status" value="APPROVED"/>
+            <column name="created_at" value="2026-11-09 08:00:00"/>
+        </insert>
+        <insert tableName="product_image">
+            <column name="id" valueNumeric="4001"/>
+            <column name="product_id" valueNumeric="4001"/>
+            <column name="image_url" value="https://placehold.co/800x600?text=Seiko+Presage"/>
+        </insert>
+        <insert tableName="image_analysis">
+            <column name="id" valueNumeric="4001"/>
+            <column name="image_id" valueNumeric="4001"/>
+            <column name="is_ai_generated" valueBoolean="false"/>
+        </insert>
+        <insert tableName="auction">
+            <column name="id" valueNumeric="4001"/>
+            <column name="product_id" valueNumeric="4001"/>
+            <column name="starting_price" valueNumeric="9500000"/>
+            <column name="reserve_price" valueNumeric="11000000"/>
+            <column name="bid_increment" valueNumeric="500000"/>
+            <column name="start_at" value="2026-11-10 08:00:00"/>
+            <column name="end_at" value="2026-11-15 18:00:00"/>
+            <column name="status" value="FINISHED"/>
+        </insert>
+        <insert tableName="auction_participation">
+            <column name="auction_id" valueNumeric="4001"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="eligibility_status" value="ELIGIBLE"/>
+        </insert>
+        <insert tableName="bid">
+            <column name="id" valueNumeric="4001"/>
+            <column name="auction_id" valueNumeric="4001"/>
+            <column name="bidder_id" valueNumeric="4"/>
+            <column name="bid_amount" valueNumeric="12500000"/>
+            <column name="placed_at" value="2026-11-15 17:45:00"/>
+            <column name="validity_status" value="VALID"/>
+        </insert>
+        <insert tableName="auction_result">
+            <column name="auction_id" valueNumeric="4001"/>
+            <column name="winning_bid_id" valueNumeric="4001"/>
+        </insert>
+        <insert tableName="orders">
+            <column name="id" valueNumeric="4001"/>
+            <column name="auction_id" valueNumeric="4001"/>
+            <column name="address_id" valueNumeric="3"/>
+            <column name="order_status" value="COMPLETED"/>
+            <column name="created_at" value="2026-11-15 18:10:00"/>
+        </insert>
+        <insert tableName="payment">
+            <column name="id" valueNumeric="4001"/>
+            <column name="order_id" valueNumeric="4001"/>
+            <column name="amount" valueNumeric="12500000"/>
+            <column name="payment_status" value="PAID"/>
+            <column name="created_at" value="2026-11-15 19:00:00"/>
+        </insert>
+        <insert tableName="shipment">
+            <column name="id" valueNumeric="4001"/>
+            <column name="order_id" valueNumeric="4001"/>
+            <column name="delivery_status" value="DELIVERED"/>
+            <column name="updated_at" value="2026-11-18 14:00:00"/>
+        </insert>
+
+        <!-- 2 yêu cầu hoàn tiền cho đơn của bidder id 4 (payment 2001 và payment 2003) -->
+        <insert tableName="refund">
+            <column name="id" valueNumeric="4001"/>
+            <column name="payment_id" valueNumeric="2001"/>
+            <column name="amount" valueNumeric="1500000"/>
+            <column name="created_at" value="2026-11-11 09:30:00"/>
+        </insert>
+        <insert tableName="refund">
+            <column name="id" valueNumeric="4002"/>
+            <column name="payment_id" valueNumeric="2003"/>
+            <column name="amount" valueNumeric="2000000"/>
+            <column name="created_at" value="2026-11-22 14:15:00"/>
+        </insert>
+
+        <!-- 3 khiếu nại của bidder id 4: PENDING (4001), IN_PROGRESS (4002), RESOLVED (4003) -->
+        <insert tableName="complaint">
+            <column name="id" valueNumeric="4001"/>
+            <column name="requester_id" valueNumeric="4"/>
+            <column name="auction_id" valueNumeric="2003"/>
+            <column name="order_id" valueNumeric="2003"/>
+            <column name="complaint_content" value="Đơn hàng #2003 đã thanh toán nhưng trạng thái chuẩn bị giao hàng chưa cập nhật sau 2 ngày."/>
+            <column name="created_at" value="2026-11-23 10:00:00"/>
+        </insert>
+        <insert tableName="complaint">
+            <column name="id" valueNumeric="4002"/>
+            <column name="requester_id" valueNumeric="4"/>
+            <column name="support_admin_id" valueNumeric="1101"/>
+            <column name="auction_id" valueNumeric="4001"/>
+            <column name="order_id" valueNumeric="4001"/>
+            <column name="complaint_content" value="Hộp đồng hồ nhận được bị trầy nhẹ góc ngoài, đề nghị kiểm tra quy cách đóng gói và hỗ trợ."/>
+            <column name="created_at" value="2026-11-20 09:00:00"/>
+        </insert>
+        <insert tableName="complaint">
+            <column name="id" valueNumeric="4003"/>
+            <column name="requester_id" valueNumeric="4"/>
+            <column name="support_admin_id" valueNumeric="1101"/>
+            <column name="auction_id" valueNumeric="2001"/>
+            <column name="order_id" valueNumeric="2001"/>
+            <column name="complaint_content" value="Phí vận chuyển hiển thị khi giao hàng chênh lệch so với thông báo ban đầu của phiên đấu giá."/>
+            <column name="created_at" value="2026-11-12 08:30:00"/>
+        </insert>
+
+        <!-- Kết quả giải quyết tranh chấp cho khiếu nại 4003 (RESOLVED) -->
+        <insert tableName="dispute">
+            <column name="id" valueNumeric="4001"/>
+            <column name="complaint_id" valueNumeric="4003"/>
+            <column name="support_admin_id" valueNumeric="1101"/>
+            <column name="resolution" value="Đã xác minh chứng từ vận chuyển và duyệt hoàn lại khoản chênh lệch phí giao hàng vào ví người mua."/>
+            <column name="created_at" value="2026-11-14 16:00:00"/>
+        </insert>
+
+        <!-- Thông báo phản hồi và yêu cầu bằng chứng có tiền tố [KN-<id>] cho bidder id 4 -->
+        <insert tableName="notification">
+            <column name="id" valueNumeric="4001"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="SUPPORT_RESPONSE"/>
+            <column name="content" value="[KN-4002] Chuyên viên hỗ trợ đã tiếp nhận khiếu nại và đang liên hệ người bán để xác minh."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-20 11:00:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="4002"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="EVIDENCE_REQUEST"/>
+            <column name="content" value="[KN-4002] Vui lòng bổ sung ảnh chụp cận cảnh vỏ hộp và mã vận đơn khi nhận hàng."/>
+            <column name="is_read" valueBoolean="false"/>
+            <column name="created_at" value="2026-11-20 14:30:00"/>
+        </insert>
+        <insert tableName="notification">
+            <column name="id" valueNumeric="4003"/>
+            <column name="recipient_id" valueNumeric="4"/>
+            <column name="notification_type" value="SUPPORT_RESPONSE"/>
+            <column name="content" value="[KN-4003] Khiếu nại của bạn đã được xử lý hoàn tất. Vui lòng xem kết quả giải quyết chi tiết."/>
+            <column name="is_read" valueBoolean="true"/>
+            <column name="created_at" value="2026-11-14 16:05:00"/>
+        </insert>
+    </changeSet>
+
+    <!-- Đồng bộ lại sequence cho PostgreSQL sau khi insert ID mẫu >= 4000 và user id 1100/1101 -->
+    <changeSet id="20261129000009-2" author="antigravity" context="dev" dbms="postgresql">
+        <sql>
+            SELECT setval('sequence_generator', GREATEST(1200, COALESCE((SELECT MAX(id) FROM jhi_user), 1) + 50));
+            SELECT setval(pg_get_serial_sequence('product', 'id'), COALESCE((SELECT MAX(id) FROM product), 1));
+            SELECT setval(pg_get_serial_sequence('product_image', 'id'), COALESCE((SELECT MAX(id) FROM product_image), 1));
+            SELECT setval(pg_get_serial_sequence('image_analysis', 'id'), COALESCE((SELECT MAX(id) FROM image_analysis), 1));
+            SELECT setval(pg_get_serial_sequence('auction', 'id'), COALESCE((SELECT MAX(id) FROM auction), 1));
+            SELECT setval(pg_get_serial_sequence('bid', 'id'), COALESCE((SELECT MAX(id) FROM bid), 1));
+            SELECT setval(pg_get_serial_sequence('orders', 'id'), COALESCE((SELECT MAX(id) FROM orders), 1));
+            SELECT setval(pg_get_serial_sequence('payment', 'id'), COALESCE((SELECT MAX(id) FROM payment), 1));
+            SELECT setval(pg_get_serial_sequence('shipment', 'id'), COALESCE((SELECT MAX(id) FROM shipment), 1));
+            SELECT setval(pg_get_serial_sequence('refund', 'id'), COALESCE((SELECT MAX(id) FROM refund), 1));
+            SELECT setval(pg_get_serial_sequence('complaint', 'id'), COALESCE((SELECT MAX(id) FROM complaint), 1));
+            SELECT setval(pg_get_serial_sequence('dispute', 'id'), COALESCE((SELECT MAX(id) FROM dispute), 1));
+            SELECT setval(pg_get_serial_sequence('notification', 'id'), COALESCE((SELECT MAX(id) FROM notification), 1));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

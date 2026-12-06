@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- Dữ liệu mẫu cho Auction Admin (TASK-008). Chỉ thêm dữ liệu, không đổi schema. -->
+    <changeSet id="20261129000010-1" author="claude" context="dev">
+        <!-- 3 sản phẩm chờ duyệt (ảnh đã qua kiểm tra AI) -->
+        <insert tableName="product"><column name="id" valueNumeric="5001"/><column name="seller_id" valueNumeric="3"/><column name="category_id" valueNumeric="1"/><column name="product_information" value="Đồng hồ Seiko Presage Cocktail Time SRPB43 - fullbox, bảo hành 2027"/><column name="condition" value="LIKE_NEW"/><column name="approval_status" value="PENDING"/><column name="created_at" valueDate="2026-11-27T08:30:00"/></insert>
+        <insert tableName="product"><column name="id" valueNumeric="5002"/><column name="seller_id" valueNumeric="3"/><column name="category_id" valueNumeric="2"/><column name="product_information" value="Bộ tranh thêu tay XQ phong cảnh Huế 4 mùa, khung gỗ hương"/><column name="condition" value="NEW"/><column name="approval_status" value="PENDING"/><column name="created_at" valueDate="2026-11-28T10:15:00"/></insert>
+        <insert tableName="product"><column name="id" valueNumeric="5003"/><column name="seller_id" valueNumeric="3"/><column name="category_id" valueNumeric="3"/><column name="product_information" value="Máy ảnh film Canon AE-1 Program kèm ống 50mm f/1.8"/><column name="condition" value="USED"/><column name="approval_status" value="PENDING"/><column name="created_at" valueDate="2026-11-29T01:00:00"/></insert>
+        <!-- 2 sản phẩm đã duyệt dùng cho phiên chờ duyệt -->
+        <insert tableName="product"><column name="id" valueNumeric="5004"/><column name="seller_id" valueNumeric="3"/><column name="category_id" valueNumeric="1"/><column name="product_information" value="Nhẫn kim cương tự nhiên 5 ly kiểm định GIA, vàng trắng 18K"/><column name="condition" value="NEW"/><column name="approval_status" value="APPROVED"/><column name="created_at" valueDate="2026-11-20T09:00:00"/></insert>
+        <insert tableName="product"><column name="id" valueNumeric="5005"/><column name="seller_id" valueNumeric="3"/><column name="category_id" valueNumeric="2"/><column name="product_information" value="Lọ hoa gốm men lam Bát Tràng thế kỷ 19"/><column name="condition" value="USED"/><column name="approval_status" value="APPROVED"/><column name="created_at" valueDate="2026-11-21T09:00:00"/></insert>
+
+        <insert tableName="product_image"><column name="id" valueNumeric="5001"/><column name="product_id" valueNumeric="5001"/><column name="image_url" value="https://placehold.co/800x600?text=Seiko+Presage"/></insert>
+        <insert tableName="product_image"><column name="id" valueNumeric="5002"/><column name="product_id" valueNumeric="5002"/><column name="image_url" value="https://placehold.co/800x600?text=Tranh+theu+XQ"/></insert>
+        <insert tableName="product_image"><column name="id" valueNumeric="5003"/><column name="product_id" valueNumeric="5003"/><column name="image_url" value="https://placehold.co/800x600?text=Canon+AE-1"/></insert>
+        <insert tableName="product_image"><column name="id" valueNumeric="5004"/><column name="product_id" valueNumeric="5004"/><column name="image_url" value="https://placehold.co/800x600?text=Nhan+kim+cuong"/></insert>
+        <insert tableName="product_image"><column name="id" valueNumeric="5005"/><column name="product_id" valueNumeric="5005"/><column name="image_url" value="https://placehold.co/800x600?text=Lo+hoa+Bat+Trang"/></insert>
+
+        <insert tableName="image_analysis"><column name="id" valueNumeric="5001"/><column name="image_id" valueNumeric="5001"/><column name="is_ai_generated" valueBoolean="false"/></insert>
+        <insert tableName="image_analysis"><column name="id" valueNumeric="5002"/><column name="image_id" valueNumeric="5002"/><column name="is_ai_generated" valueBoolean="false"/></insert>
+        <insert tableName="image_analysis"><column name="id" valueNumeric="5003"/><column name="image_id" valueNumeric="5003"/><column name="is_ai_generated" valueBoolean="false"/></insert>
+        <insert tableName="image_analysis"><column name="id" valueNumeric="5004"/><column name="image_id" valueNumeric="5004"/><column name="is_ai_generated" valueBoolean="false"/></insert>
+        <insert tableName="image_analysis"><column name="id" valueNumeric="5005"/><column name="image_id" valueNumeric="5005"/><column name="is_ai_generated" valueBoolean="false"/></insert>
+
+        <!-- 2 phiên chờ duyệt -->
+        <insert tableName="auction"><column name="id" valueNumeric="5001"/><column name="product_id" valueNumeric="5004"/><column name="starting_price" valueNumeric="45000000"/><column name="reserve_price" valueNumeric="55000000"/><column name="bid_increment" valueNumeric="1000000"/><column name="start_at" valueDate="2026-12-10T02:00:00"/><column name="end_at" valueDate="2026-12-12T14:00:00"/><column name="status" value="PENDING_REVIEW"/></insert>
+        <insert tableName="auction"><column name="id" valueNumeric="5002"/><column name="product_id" valueNumeric="5005"/><column name="starting_price" valueNumeric="12000000"/><column name="bid_increment" valueNumeric="500000"/><column name="start_at" valueDate="2026-12-15T02:00:00"/><column name="end_at" valueDate="2026-12-18T14:00:00"/><column name="status" value="PENDING_REVIEW"/></insert>
+
+        <!-- Cảnh báo bất thường và báo cáo vi phạm cho phiên đang diễn ra -->
+        <insert tableName="fraud_alert"><column name="id" valueNumeric="5001"/><column name="auction_id" valueNumeric="1004"/><column name="abnormal_behavior" value="Hai tài khoản đặt giá xen kẽ liên tục trong 10 phút từ cùng một địa chỉ IP"/><column name="created_at" valueDate="2026-11-28T16:10:00"/></insert>
+        <insert tableName="fraud_alert"><column name="id" valueNumeric="5002"/><column name="auction_id" valueNumeric="1004"/><column name="abnormal_behavior" value="Bước giá tăng đột biến gấp 3 lần mức trung bình của phiên"/><column name="created_at" valueDate="2026-11-29T08:35:00"/></insert>
+
+        <insert tableName="report"><column name="id" valueNumeric="5001"/><column name="reporter_id" valueNumeric="4"/><column name="auction_id" valueNumeric="1004"/><column name="report_content" value="Nghi ngờ người bán dùng tài khoản phụ để đẩy giá đồng hồ Omega lên cao."/><column name="created_at" valueDate="2026-11-28T17:00:00"/></insert>
+        <insert tableName="report"><column name="id" valueNumeric="5002"/><column name="reporter_id" valueNumeric="5"/><column name="auction_id" valueNumeric="1004"/><column name="report_content" value="Mô tả sản phẩm thiếu thông tin về số serial và giấy tờ chính hãng."/><column name="created_at" valueDate="2026-11-29T03:20:00"/></insert>
+        <insert tableName="report"><column name="id" valueNumeric="5003"/><column name="reporter_id" valueNumeric="4"/><column name="auction_id" valueNumeric="1"/><column name="report_content" value="Ảnh sản phẩm có dấu hiệu chỉnh sửa, không khớp với tình trạng thực tế."/><column name="created_at" valueDate="2026-11-29T05:45:00"/></insert>
+    </changeSet>
+
+    <!-- Đồng bộ sequence sau khi chèn id cố định (chỉ dữ liệu) -->
+    <changeSet id="20261129000010-2" author="claude" context="dev" dbms="postgresql">
+        <sql>
+            SELECT setval(pg_get_serial_sequence('product', 'id'), COALESCE((SELECT MAX(id) FROM product), 1));
+            SELECT setval(pg_get_serial_sequence('product_image', 'id'), COALESCE((SELECT MAX(id) FROM product_image), 1));
+            SELECT setval(pg_get_serial_sequence('image_analysis', 'id'), COALESCE((SELECT MAX(id) FROM image_analysis), 1));
+            SELECT setval(pg_get_serial_sequence('auction', 'id'), COALESCE((SELECT MAX(id) FROM auction), 1));
+            SELECT setval(pg_get_serial_sequence('fraud_alert', 'id'), COALESCE((SELECT MAX(id) FROM fraud_alert), 1));
+            SELECT setval(pg_get_serial_sequence('report', 'id'), COALESCE((SELECT MAX(id) FROM report), 1));
+        </sql>
+    </changeSet>
+</databaseChangeLog>
