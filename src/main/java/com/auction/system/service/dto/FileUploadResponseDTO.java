@@ -14,6 +14,7 @@ public class FileUploadResponseDTO implements Serializable {
     private Boolean aiGenerated;
     private Double aiProbability;
     private String aiLabel;
+    private Boolean needsReview;
 
     public FileUploadResponseDTO() {}
 
@@ -69,5 +70,13 @@ public class FileUploadResponseDTO implements Serializable {
 
     public void setAiLabel(String aiLabel) {
         this.aiLabel = aiLabel;
+    }
+
+    public Boolean getNeedsReview() {
+        return needsReview;
+    }
+
+    public void setNeedsReview(Boolean needsReview) {
+        this.needsReview = needsReview;
     }
 }

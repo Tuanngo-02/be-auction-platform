@@ -38,6 +38,7 @@
     <include file="config/liquibase/changelog/20261206000024_content_category_weight.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261206000025_diversity_price_module.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261207000004_product_support_integrity.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261207000005_image_analysis_ai_probability.xml" relativeToChangelogFile="false"/>
     <!-- jhipster-needle-liquibase-add-changelog - JHipster will add liquibase changelogs here -->
     <!-- jhipster-needle-liquibase-add-constraints-changelog - JHipster will add liquibase constraints changelogs here -->
     <!-- jhipster-needle-liquibase-add-incremental-changelog - JHipster will add incremental liquibase changelogs here -->
