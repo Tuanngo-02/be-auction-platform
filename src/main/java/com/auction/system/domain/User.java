@@ -16,11 +16,13 @@ import java.util.Locale;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * A user.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "jhi_user")
 public class User extends AbstractAuditingEntity<Long> implements Serializable {
 
@@ -102,20 +104,31 @@ public class User extends AbstractAuditingEntity<Long> implements Serializable {
     @Column(name = "seller_verification_status", length = 30)
     private String sellerVerificationStatus = "UNVERIFIED";
 
+    @JsonIgnore
+    @Column(name = "seller_verification_revision", nullable = false)
+    private long sellerVerificationRevision;
+
+    @JsonIgnore
+    @Column(name = "seller_verification_reason", length = 500)
+    private String sellerVerificationReason;
+
     @Size(max = 20)
     @Column(name = "reputation", length = 20)
     private String reputation = "5.0";
 
     @Size(max = 30)
     @Column(name = "id_card_number", length = 30)
+    @JsonIgnore
     private String idCardNumber;
 
     @Size(max = 512)
     @Column(name = "id_card_front_url", length = 512)
+    @JsonIgnore
     private String idCardFrontUrl;
 
     @Size(max = 512)
     @Column(name = "id_card_back_url", length = 512)
+    @JsonIgnore
     private String idCardBackUrl;
 
     @Column(name = "email_verified")
@@ -279,6 +292,22 @@ public class User extends AbstractAuditingEntity<Long> implements Serializable {
 
     public void setSellerVerificationStatus(String sellerVerificationStatus) {
         this.sellerVerificationStatus = sellerVerificationStatus;
+    }
+
+    public long getSellerVerificationRevision() {
+        return sellerVerificationRevision;
+    }
+
+    public void setSellerVerificationRevision(long sellerVerificationRevision) {
+        this.sellerVerificationRevision = sellerVerificationRevision;
+    }
+
+    public String getSellerVerificationReason() {
+        return sellerVerificationReason;
+    }
+
+    public void setSellerVerificationReason(String sellerVerificationReason) {
+        this.sellerVerificationReason = sellerVerificationReason;
     }
 
     public String getReputation() {

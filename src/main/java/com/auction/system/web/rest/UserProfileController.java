@@ -2,6 +2,7 @@ package com.auction.system.web.rest;
 
 import com.auction.system.service.BadRequestServiceException;
 import com.auction.system.service.FileStorageService;
+import com.auction.system.service.SellerVerificationService;
 import com.auction.system.service.UserInterestService;
 import com.auction.system.service.UserProfileService;
 import com.auction.system.service.dto.*;
@@ -25,15 +26,18 @@ public class UserProfileController {
     private final UserProfileService userProfileService;
     private final FileStorageService fileStorageService;
     private final UserInterestService userInterestService;
+    private final SellerVerificationService sellerVerificationService;
 
     public UserProfileController(
         UserProfileService userProfileService,
         FileStorageService fileStorageService,
-        UserInterestService userInterestService
+        UserInterestService userInterestService,
+        SellerVerificationService sellerVerificationService
     ) {
         this.userProfileService = userProfileService;
         this.fileStorageService = fileStorageService;
         this.userInterestService = userInterestService;
+        this.sellerVerificationService = sellerVerificationService;
     }
 
     @GetMapping
@@ -98,10 +102,20 @@ public class UserProfileController {
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 
-    @PostMapping("/seller-verification")
+    @PostMapping(value = "/seller-verification", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('ROLE_BIDDER')")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> submitSellerVerification(@Valid @RequestBody SellerVerificationDTO req) {
-        return ResponseEntity.ok(ApiResponse.success(userProfileService.submitSellerVerification(req)));
+    public ResponseEntity<ApiResponse<Map<String, String>>> submitSellerVerification(@Valid @RequestBody SellerVerificationDTO req) {
+        return ResponseEntity.ok(ApiResponse.success(sellerVerificationService.submit(req)));
+    }
+
+    @PostMapping(value = "/seller-verification", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('ROLE_BIDDER')")
+    public ResponseEntity<ApiResponse<Map<String, String>>> uploadSellerVerification(
+        @RequestParam String idCardNumber,
+        @RequestParam MultipartFile front,
+        @RequestParam MultipartFile back
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(sellerVerificationService.submit(idCardNumber, front, back)));
     }
 
     @GetMapping("/activities")

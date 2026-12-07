@@ -13,6 +13,7 @@ public class UserProfileDTO {
     private LocalDate birthDate;
     private String reputation;
     private String sellerStatus;
+    private String sellerVerificationReason;
     private String accountStatus;
     private Boolean emailVerified;
     private Set<String> roles;
@@ -81,6 +82,14 @@ public class UserProfileDTO {
 
     public void setSellerStatus(String sellerStatus) {
         this.sellerStatus = sellerStatus;
+    }
+
+    public String getSellerVerificationReason() {
+        return sellerVerificationReason;
+    }
+
+    public void setSellerVerificationReason(String sellerVerificationReason) {
+        this.sellerVerificationReason = sellerVerificationReason;
     }
 
     public String getAccountStatus() {
