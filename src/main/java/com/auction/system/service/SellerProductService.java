@@ -177,7 +177,7 @@ public class SellerProductService {
         }
 
         // Gọi dịch vụ AI ngoài transaction
-        List<Boolean> aiResults = predictImages(normalizedUrls);
+        List<AiImageCheckService.AiCheckResult> aiResults = predictImages(normalizedUrls);
 
         return transactionTemplate.execute(txStatus -> {
             Product product = new Product();
@@ -279,7 +279,7 @@ public class SellerProductService {
         }
 
         // Gọi dịch vụ AI ngoài transaction
-        List<Boolean> aiResults = predictImages(normalizedUrls);
+        List<AiImageCheckService.AiCheckResult> aiResults = predictImages(normalizedUrls);
 
         return transactionTemplate.execute(txStatus -> {
             Product locked = getOwnedProductForUpdate(productId, seller.getId());
@@ -394,22 +394,26 @@ public class SellerProductService {
     }
 
     /** Gọi AI cho từng ảnh (ngoài transaction); ném lỗi nếu ảnh bị từ chối hoặc dịch vụ AI không khả dụng. */
-    private List<Boolean> predictImages(List<String> imageUrls) {
-        List<Boolean> results = new ArrayList<>(imageUrls.size());
+    private List<AiImageCheckService.AiCheckResult> predictImages(List<String> imageUrls) {
+        List<AiImageCheckService.AiCheckResult> results = new ArrayList<>(imageUrls.size());
         for (String url : imageUrls) {
-            results.add(aiImageCheckService.predictAiGenerated(url));
+            results.add(aiImageCheckService.predictImageCheck(url));
         }
         return results;
     }
 
-    private List<ProductImage> saveNewImagesWithAnalyses(Long productId, List<String> imageUrls, List<Boolean> aiResults) {
+    private List<ProductImage> saveNewImagesWithAnalyses(
+        Long productId,
+        List<String> imageUrls,
+        List<AiImageCheckService.AiCheckResult> aiResults
+    ) {
         List<ProductImage> savedImages = new ArrayList<>();
         for (int i = 0; i < imageUrls.size(); i++) {
             ProductImage image = new ProductImage();
             image.setProductId(productId);
             image.setImageUrl(imageUrls.get(i));
             ProductImage savedImage = productImageRepository.save(image);
-            aiImageCheckService.saveAnalysis(savedImage.getId(), Boolean.TRUE.equals(aiResults.get(i)));
+            aiImageCheckService.saveAnalysis(savedImage.getId(), aiResults.get(i));
             savedImages.add(savedImage);
         }
         return savedImages;
@@ -426,7 +430,7 @@ public class SellerProductService {
     }
 
     private void applyApprovalStatusFromAiCheck(Product product, String aiStatus) {
-        if (AiImageCheckService.STATUS_PASSED.equals(aiStatus)) {
+        if (AiImageCheckService.STATUS_PASSED.equals(aiStatus) || AiImageCheckService.STATUS_NEEDS_REVIEW.equals(aiStatus)) {
             product.setApprovalStatus("PENDING");
         } else if (AiImageCheckService.STATUS_FAILED.equals(aiStatus)) {
             product.setApprovalStatus("REJECTED");

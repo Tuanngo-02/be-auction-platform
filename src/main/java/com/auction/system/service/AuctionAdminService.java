@@ -204,6 +204,8 @@ public class AuctionAdminService {
             m.put("imageUrl", img.getImageUrl());
             ImageAnalysis analysis = ctx.analysisByImageId.get(img.getId());
             m.put("isAiGenerated", analysis == null ? null : analysis.getIsAiGenerated());
+            m.put("aiProbability", analysis == null ? null : analysis.getAiProbability());
+            m.put("needsManualReview", aiImageCheckService.isNeedsManualReview(analysis));
             images.add(m);
         }
         data.put("images", images);
@@ -240,7 +242,8 @@ public class AuctionAdminService {
             throw bad("Chỉ xét duyệt sản phẩm đang ở trạng thái chờ duyệt", "productnotpending");
         }
         ProductContext ctx = loadProductContext(List.of(p));
-        if (!AiImageCheckService.STATUS_PASSED.equals(ctx.aiStatus(p.getId()))) {
+        String aiStatus = ctx.aiStatus(p.getId());
+        if (!AiImageCheckService.STATUS_PASSED.equals(aiStatus) && !AiImageCheckService.STATUS_NEEDS_REVIEW.equals(aiStatus)) {
             throw bad("Ảnh sản phẩm chưa đạt kiểm tra AI, chưa thể xét duyệt", "aicheckfailed");
         }
         String cleanReason = StringUtils.trimToNull(reason);

@@ -66,6 +66,7 @@ public class FileController {
                 response.setAiGenerated(aiCheckResult.aiGenerated());
                 response.setAiProbability(aiCheckResult.fakeProbability());
                 response.setAiLabel(aiCheckResult.label());
+                response.setNeedsReview(aiCheckResult.needsReview());
             }
             return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(response));
         } catch (IOException ex) {

@@ -33,9 +33,11 @@
   "email": "thien@example.com",
   "phone": "0905123456",
   "password": "Password123!",
-  "birthDate": "2000-01-01"
+  "birthDate": "2000-01-01",
+  "role": "BIDDER"
 }
 ```
+`role` có thể là `BIDDER` hoặc `SELLER` để chọn luồng đăng ký. Tài khoản công khai được cấp quyền `ROLE_BIDDER` và được cấp thêm `ROLE_SELLER` sau khi hồ sơ xác minh được duyệt.
 - **Response (201 Created):**
 ```json
 {
@@ -364,8 +366,9 @@
 ### 17. Gửi yêu cầu xác minh tài khoản người bán
 - **Method:** `POST`
 - **Path:** `/api/users/me/seller-verification`
-- **Auth:** ROLE_USER, ROLE_BIDDER
-- **Request Body:**
+- **Auth:** `ROLE_BIDDER`, tài khoản đã kích hoạt.
+- **Request ưu tiên:** `multipart/form-data` với `idCardNumber` (9 hoặc 12 chữ số), `front` và `back` (JPEG/PNG, mỗi ảnh tối đa 5 MB và 16 megapixel). Ảnh tải trực tiếp chỉ đọc qua API quản trị.
+- **Request tương thích (`application/json`):**
 ```json
 {
   "idCardNumber": "048000123456",
@@ -383,6 +386,21 @@
   }
 }
 ```
+
+Chấp nhận nộp khi `UNVERIFIED` hoặc `REJECTED`. Khi nộp lại, hệ thống thay giấy tờ của lượt trước và tăng `revision`. `GET /api/users/me` trả `sellerStatus` và `sellerVerificationReason`. Sau khi duyệt, token mới cấp qua `/api/auth/refresh-token` hoặc đăng nhập có `ROLE_SELLER`. Đăng ký công khai khởi tạo quyền `ROLE_BIDDER`, kể cả khi chọn người bán. Super Admin vẫn có thể cấp vai trò trực tiếp qua quản lý tài khoản.
+
+#### Duyệt hồ sơ xác minh người bán
+
+Các API sau yêu cầu `ROLE_SUPER_ADMIN`, với tiền tố `/api/admin/accounts/seller-verifications`.
+
+| Method | Path | Kết quả |
+|---|---|---|
+| `GET` | `/` | Danh sách phân trang. Query `status` nhận `PENDING` (mặc định), `VERIFIED` hoặc `REJECTED`, `page=0`, `size=10` (tối đa 50). `data.items` gồm `userId`, `fullName`, `email`, `status`. `data` cũng có `totalElements`, `page`, `size`. |
+| `GET` | `/{id}` | `data` gồm `seller` (thông tin tóm tắt), `revision`, `idCardNumber`, `privateImages`, `frontUrl`, `backUrl`, `reason`. Hai URL chỉ dành cho hồ sơ gửi bằng liên kết ảnh. |
+| `GET` | `/{id}/images/{side}?revision={revision}` | Dữ liệu ảnh JPEG/PNG. `side` nhận `front` hoặc `back`. Trả 404 nếu ảnh hoặc phiên bản không còn tồn tại. |
+| `PATCH` | `/{id}` | Body có `status` (`VERIFIED` hoặc `REJECTED`), `revision` từ chi tiết và `reason` (bắt buộc khi từ chối, tối đa 500 ký tự). `data` là tóm tắt hồ sơ đã xử lý. |
+
+Quyết định chỉ hợp lệ khi hồ sơ vẫn `PENDING` và đúng `revision`. Nếu hồ sơ đã thay đổi, API trả 400 với mã `staleverification`. Sau khi xử lý, hệ thống ghi nhật ký và gửi thông báo trong ứng dụng cho người nộp.
 
 ### 18. Tra cứu lịch sử hoạt động cá nhân (Audit Log)
 - **Method:** `GET`

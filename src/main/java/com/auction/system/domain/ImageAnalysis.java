@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serial;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -27,6 +28,9 @@ public class ImageAnalysis implements Serializable {
 
     @Column(name = "analyzed_at")
     private Instant analyzedAt = Instant.now();
+
+    @Column(name = "ai_probability", precision = 5, scale = 2)
+    private BigDecimal aiProbability;
 
     public Long getId() {
         return id;
@@ -58,6 +62,14 @@ public class ImageAnalysis implements Serializable {
 
     public void setAnalyzedAt(Instant analyzedAt) {
         this.analyzedAt = analyzedAt;
+    }
+
+    public BigDecimal getAiProbability() {
+        return aiProbability;
+    }
+
+    public void setAiProbability(BigDecimal aiProbability) {
+        this.aiProbability = aiProbability;
     }
 
     @Override

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="20261207000005-1" author="auction-system">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="image_analysis" columnName="ai_probability"/>
+            </not>
+        </preConditions>
+        <comment>Lưu tỷ lệ phần trăm nghi ngờ ảnh AI (0.00 - 100.00) vào bảng image_analysis</comment>
+        <addColumn tableName="image_analysis">
+            <column name="ai_probability" type="decimal(5,2)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>
