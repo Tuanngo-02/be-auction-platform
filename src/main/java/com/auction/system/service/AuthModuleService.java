@@ -132,9 +132,6 @@ public class AuthModuleService {
 
         Set<Authority> authorities = new HashSet<>();
         authorities.add(findOrCreateAuthority(AuthoritiesConstants.BIDDER));
-        if ("SELLER".equalsIgnoreCase(req.getRole())) {
-            authorities.add(findOrCreateAuthority(AuthoritiesConstants.SELLER));
-        }
         user.setAuthorities(authorities);
 
         User saved = userRepository.save(user);

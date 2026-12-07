@@ -201,7 +201,7 @@ public class AdminAccountService {
         Set<Authority> authorities = new HashSet<>();
         authorities.add(authority(role));
         if (AuthoritiesConstants.SELLER.equals(role)) {
-            // Giống luồng đăng ký: người bán cũng là người mua.
+            // Tài khoản người bán do quản trị viên cấp cũng có quyền tham gia đấu giá.
             authorities.add(authority(AuthoritiesConstants.BIDDER));
         }
         user.setAuthorities(authorities);

@@ -44,6 +44,7 @@ class UserProfileModuleIT {
         reg.setPhone("0905999888");
         reg.setPassword("Password123!");
         reg.setBirthDate(LocalDate.of(2000, 1, 15));
+        reg.setRole("SELLER");
 
         MvcResult regRes = mockMvc
             .perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(reg)))
@@ -87,7 +88,9 @@ class UserProfileModuleIT {
             .perform(get("/api/users/me").header("Authorization", "Bearer " + accessToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.fullName").value("Nguyễn Văn Test"))
-            .andExpect(jsonPath("$.data.phone").value("0905999888"));
+            .andExpect(jsonPath("$.data.phone").value("0905999888"))
+            .andExpect(jsonPath("$.data.roles[0]").value("ROLE_BIDDER"))
+            .andExpect(jsonPath("$.data.roles.length()").value(1));
 
         // 5. Update Profile
         UpdateProfileDTO updateReq = new UpdateProfileDTO();
