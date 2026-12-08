@@ -13,6 +13,7 @@ import com.auction.system.domain.ProductImage;
 import com.auction.system.repository.ImageAnalysisRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -165,6 +166,22 @@ class AiImageCheckServiceTest {
         assertThatThrownBy(() -> enabledService.verifyProductImageBytesBeforeUpload("err.jpg", "image/jpeg", new byte[] { 1, 2, 3 }))
             .isInstanceOf(BadRequestServiceException.class)
             .hasMessageContaining("Không thể kiểm tra xác thực ảnh AI");
+    }
+
+    @Test
+    void computeAiCheckStatusReturnsNeedsReviewWhenAnyImageExceeds60PercentAndNoneFailed() {
+        ProductImage img1 = buildImage(1L);
+        ProductImage img2 = buildImage(2L);
+        ImageAnalysis normal = buildAnalysis(1L, false);
+        normal.setAiProbability(new BigDecimal("25.50"));
+        ImageAnalysis review = buildAnalysis(2L, false);
+        review.setAiProbability(new BigDecimal("68.00"));
+
+        String status = aiImageCheckService.computeAiCheckStatus(List.of(img1, img2), Map.of(1L, normal, 2L, review));
+
+        assertThat(status).isEqualTo(AiImageCheckService.STATUS_NEEDS_REVIEW);
+        assertThat(aiImageCheckService.isNeedsManualReview(review)).isTrue();
+        assertThat(aiImageCheckService.isNeedsManualReview(normal)).isFalse();
     }
 
     private ProductImage buildImage(Long id) {

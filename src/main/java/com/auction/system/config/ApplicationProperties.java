@@ -137,6 +137,7 @@ public class ApplicationProperties {
         private boolean enabled = false;
         private String serviceUrl = "http://localhost:8000";
         private double threshold = 0.85;
+        private double reviewThreshold = 0.60;
         private long timeoutMs = 15000L;
 
         public boolean isEnabled() {
@@ -161,6 +162,14 @@ public class ApplicationProperties {
 
         public void setThreshold(double threshold) {
             this.threshold = threshold;
+        }
+
+        public double getReviewThreshold() {
+            return reviewThreshold;
+        }
+
+        public void setReviewThreshold(double reviewThreshold) {
+            this.reviewThreshold = reviewThreshold;
         }
 
         public long getTimeoutMs() {

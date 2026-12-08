@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +41,7 @@ public class AiImageCheckService {
     private static final String ENTITY_NAME = "file";
 
     public static final String STATUS_PASSED = "PASSED";
+    public static final String STATUS_NEEDS_REVIEW = "NEEDS_REVIEW";
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_PENDING = "PENDING";
 
@@ -102,19 +105,21 @@ public class AiImageCheckService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AiCheckResult verifyProductImageBytesBeforeUpload(String originalFilename, String contentType, byte[] imageBytes) {
         if (!aiImageProps.isEnabled()) {
-            return new AiCheckResult(false, false, 0.0, null);
+            return new AiCheckResult(false, false, 0.0, null, false);
         }
         if (imageBytes == null || imageBytes.length == 0) {
             throw new BadRequestServiceException("Tệp tải lên không được để trống", ENTITY_NAME, "fileempty");
         }
         PredictionResult result = callPredictMultipart(originalFilename, contentType, imageBytes);
         enforceThreshold(result);
-        return new AiCheckResult(true, false, result.fakeProbability(), "Real");
+        boolean needsReview = result.fakeProbability() > aiImageProps.getReviewThreshold();
+        String label = needsReview ? "NEEDS_REVIEW" : "Real";
+        return new AiCheckResult(true, false, result.fakeProbability(), label, needsReview);
     }
 
     public ImageAnalysis analyzeImage(ProductImage productImage) {
-        boolean aiGenerated = predictAiGenerated(productImage != null ? productImage.getImageUrl() : null);
-        return saveAnalysis(productImage.getId(), aiGenerated);
+        AiCheckResult checkResult = predictImageCheck(productImage != null ? productImage.getImageUrl() : null);
+        return saveAnalysis(productImage.getId(), checkResult);
     }
 
     /**
@@ -125,24 +130,47 @@ public class AiImageCheckService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean predictAiGenerated(String imageUrl) {
+        return predictImageCheck(imageUrl).aiGenerated();
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AiCheckResult predictImageCheck(String imageUrl) {
         if (!aiImageProps.isEnabled()) {
-            return false;
+            return new AiCheckResult(false, false, 0.0, null, false);
         }
         if (StringUtils.isBlank(imageUrl)) {
             throw new BadRequestServiceException("Đường dẫn ảnh sản phẩm không hợp lệ", ENTITY_NAME, "invalidimageurl");
         }
         PredictionResult result = analyzeByUrlOrLocalStorage(imageUrl.trim());
         enforceThreshold(result);
-        return result.isAiGenerated(aiImageProps.getThreshold());
+        boolean aiGenerated = result.isAiGenerated(aiImageProps.getThreshold());
+        boolean needsReview = !aiGenerated && result.fakeProbability() > aiImageProps.getReviewThreshold();
+        String label = aiGenerated ? "Fake(AI)" : (needsReview ? "NEEDS_REVIEW" : "Real");
+        return new AiCheckResult(true, aiGenerated, result.fakeProbability(), label, needsReview);
     }
 
     /** Lưu kết quả phân tích AI của một ảnh (đã tính trước bằng {@link #predictAiGenerated(String)}). */
     public ImageAnalysis saveAnalysis(Long imageId, boolean aiGenerated) {
+        return saveAnalysis(imageId, new AiCheckResult(false, aiGenerated, 0.0, null, false));
+    }
+
+    public ImageAnalysis saveAnalysis(Long imageId, AiCheckResult checkResult) {
         ImageAnalysis analysis = new ImageAnalysis();
         analysis.setImageId(imageId);
-        analysis.setIsAiGenerated(aiGenerated);
+        analysis.setIsAiGenerated(checkResult != null && checkResult.aiGenerated());
+        if (checkResult != null && checkResult.checked()) {
+            analysis.setAiProbability(toPercent(checkResult.fakeProbability()));
+        }
         analysis.setAnalyzedAt(Instant.now());
         return imageAnalysisRepository.save(analysis);
+    }
+
+    public boolean isNeedsManualReview(ImageAnalysis analysis) {
+        if (analysis == null || Boolean.TRUE.equals(analysis.getIsAiGenerated()) || analysis.getAiProbability() == null) {
+            return false;
+        }
+        BigDecimal reviewThresholdPercent = toPercent(aiImageProps.getReviewThreshold());
+        return analysis.getAiProbability().compareTo(reviewThresholdPercent) > 0;
     }
 
     /**
@@ -209,13 +237,19 @@ public class AiImageCheckService {
             return STATUS_PENDING;
         }
         boolean hasMissingAnalysis = false;
+        boolean hasNeedsReview = false;
         for (ProductImage image : images) {
             ImageAnalysis analysis = latestAnalysisByImageId.get(image.getId());
             if (analysis == null) {
                 hasMissingAnalysis = true;
             } else if (Boolean.TRUE.equals(analysis.getIsAiGenerated())) {
                 return STATUS_FAILED;
+            } else if (isNeedsManualReview(analysis)) {
+                hasNeedsReview = true;
             }
+        }
+        if (hasNeedsReview) {
+            return STATUS_NEEDS_REVIEW;
         }
         return hasMissingAnalysis ? STATUS_PENDING : STATUS_PASSED;
     }
@@ -342,7 +376,12 @@ public class AiImageCheckService {
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
 
-    public record AiCheckResult(boolean checked, boolean aiGenerated, double fakeProbability, String label) {}
+    private BigDecimal toPercent(double probability) {
+        double clamped = Math.max(0.0, Math.min(1.0, probability));
+        return BigDecimal.valueOf(clamped * 100.0).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public record AiCheckResult(boolean checked, boolean aiGenerated, double fakeProbability, String label, boolean needsReview) {}
 
     private record PredictionResult(boolean isAiGenerated, double fakeProbability) {
         boolean isAiGenerated(double threshold) {

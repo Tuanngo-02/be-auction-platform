@@ -71,6 +71,7 @@ public class UserProfileService {
         dto.setAvatarUrl(user.getImageUrl());
         dto.setReputation(user.getReputation() != null ? user.getReputation() : "5.0");
         dto.setSellerStatus(user.getSellerVerificationStatus() != null ? user.getSellerVerificationStatus() : "UNVERIFIED");
+        dto.setSellerVerificationReason(user.getSellerVerificationReason());
         dto.setAccountStatus(user.getAccountStatus() != null ? user.getAccountStatus() : "ACTIVE");
         dto.setEmailVerified(Boolean.TRUE.equals(user.getEmailVerified()) || user.isActivated());
         dto.setRoles(user.getAuthorities().stream().map(Authority::getName).collect(Collectors.toSet()));
@@ -223,18 +224,6 @@ public class UserProfileService {
             .orElseThrow(() -> new BadRequestServiceException("Địa chỉ không tồn tại", ENTITY_NAME, "addressnotfound"));
         addressRepository.delete(address);
         recordAuditLog(user.getId(), "DELETE_ADDRESS");
-    }
-
-    public Map<String, Object> submitSellerVerification(SellerVerificationDTO req) {
-        User user = getCurrentUser();
-        user.setIdCardNumber(req.getIdCardNumber().trim());
-        user.setIdCardFrontUrl(req.getIdCardFrontUrl().trim());
-        user.setIdCardBackUrl(req.getIdCardBackUrl().trim());
-        user.setSellerVerificationStatus("PENDING");
-        userRepository.save(user);
-        clearUserCaches(user);
-        recordAuditLog(user.getId(), "SUBMIT_SELLER_VERIFICATION");
-        return Map.of("status", "PENDING");
     }
 
     @Transactional(readOnly = true)
