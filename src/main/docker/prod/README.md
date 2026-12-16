@@ -5,10 +5,14 @@ Frontend chạy trên Vercel và gọi API qua `https://<API_DOMAIN>`.
 
 | Thành phần               | Image                                    | Ai build                                          |
 | ------------------------ | ---------------------------------------- | ------------------------------------------------- |
-| backend                  | `ghcr.io/tuanngo-02/be-auction-platform` | CI repo BE (Jib) khi push `main`                  |
+| backend                  | `ghcr.io/tuanngo-02/be-auction-platform` | **CI không còn build** (xem ghi chú bên dưới)     |
 | ai-image-service         | `ghcr.io/<owner>/ai-image-service`       | CI repo AI (`docker-publish.yml`) khi push `main` |
 | ai-recommend-service     | `ghcr.io/<owner>/ai-recommend-service`   | CI repo AI khi push `main`                        |
 | postgresql, redis, caddy | image chính thức trên Docker Hub         | —                                                 |
+
+> Production hiện chạy trên AWS (xem `docs/aws-setup-guide.md`). CI của repo BE chỉ build image ARM64 vào Amazon ECR rồi deploy lên ECS,
+> không còn đẩy image lên GHCR. Image `ghcr.io/tuanngo-02/be-auction-platform` dừng ở bản cuối cùng đã build; muốn dùng cách VPS này
+> thì tự build và push: `./mvnw -ntp package -Pprod -DskipTests jib:build -Djib.to.image=ghcr.io/tuanngo-02/be-auction-platform:latest`.
 
 ## 1. Chuẩn bị
 

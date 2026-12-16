@@ -17,8 +17,6 @@ permissions:
 
 env:
   JAVA_VERSION: '21'
-  # GHCR image names must be lowercase (the owner login has uppercase letters)
-  IMAGE_NAME: ghcr.io/tuanngo-02/be-auction-platform
 
 jobs:
   ci:
@@ -66,41 +64,6 @@ jobs:
           name: backend-jar
           path: target/*.jar
           retention-days: 7
-
-  cd:
-    name: Publish Docker image
-    needs: ci
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write # lets github-actions[bot] push to GitHub Container Registry
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
-          cache: maven
-
-      - name: Make Maven wrapper executable
-        run: chmod +x mvnw
-
-      - name: Build and push image with Jib
-        run: >
-          ./mvnw -ntp --batch-mode package -Pprod -DskipTests jib:build
-          -Djib.to.image=${{ env.IMAGE_NAME }}:latest
-          -Djib.to.tags=${{ github.sha }}
-          -Djib.to.auth.username=${{ github.actor }}
-          -Djib.to.auth.password=${{ secrets.GITHUB_TOKEN }}
-
-      - name: Summary
-        run: |
-          echo "### Backend image published" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`${{ env.IMAGE_NAME }}:latest\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`${{ env.IMAGE_NAME }}:${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
 
   # Deploys to AWS with short-lived credentials from GitHub OIDC (no access key stored in GitHub).
   # The IAM role trusts only repo:Tuanngo-02/be-auction-platform:ref:refs/heads/main, so this job must
