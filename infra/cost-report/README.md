@@ -32,7 +32,7 @@ Nếu lấy số liệu lỗi, bot gửi tin ❌ kèm lý do thay vì im lặng.
 
 | Biến | Giá trị hiện tại | Ý nghĩa |
 |---|---|---|
-| `TELEGRAM_CHAT_ID` | chat riêng với bot | Đổi thành ID kênh (`-100…`) để gửi vào kênh; bot phải là admin có quyền Post Messages |
+| `TELEGRAM_CHAT_ID` | `-1005948590928` (nhóm **Awsmain**) | Nhóm/kênh nhận báo cáo; bot phải ở trong nhóm (kênh thì phải là admin có quyền Post Messages). Khi Telegram nâng nhóm thường lên supergroup, ID đổi sang dạng `-100…` và ID cũ không dùng được nữa |
 | `TELEGRAM_TOKEN_PARAM` | `/auctionhub/prod/TELEGRAM_BOT_TOKEN` | Tên tham số SSM chứa token |
 | `USD_TO_VND` | `25400` | Tỉ giá cố định cho dòng VND |
 | `ALERT_INCREASE_PCT` | `30` | Ngưỡng % tăng so với trung bình 7 ngày để cảnh báo |
