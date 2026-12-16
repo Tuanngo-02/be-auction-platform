@@ -27,25 +27,20 @@ Frontend nằm ở repo riêng: [`fe-auction-platform`](https://github.com/Tuann
 
 ## Video giới thiệu
 
-
 https://github.com/user-attachments/assets/c7676b8a-dd2c-43ee-bf57-2f05fe0df0a7
-
-
-
-
 
 ## Tính năng chính
 
-| Nhóm | Mô tả |
-| --- | --- |
+| Nhóm                      | Mô tả                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Xác thực & phân quyền** | Đăng ký, xác thực email bằng OTP, đăng nhập JWT, refresh token, quên/đặt lại mật khẩu, quản lý phiên đăng nhập, phân quyền theo vai trò (Bidder, Seller, Admin). |
-| **Người dùng** | Hồ sơ cá nhân, sổ địa chỉ, đổi mật khẩu, lịch sử hoạt động, đăng ký xác minh người bán. |
-| **Người bán** | Quản lý sản phẩm và hình ảnh, tạo/gửi duyệt phiên đấu giá, quản lý đơn hàng, thống kê doanh thu. |
-| **Đấu giá** | Danh sách và chi tiết phiên đấu giá công khai, đặt giá an toàn khi đồng thời, lịch sử bid, kết quả phiên. |
-| **Đơn hàng & hậu mãi** | Đánh giá đơn hàng, khiếu nại, yêu cầu hoàn tiền. |
-| **Quản trị** | Kiểm duyệt sản phẩm/phiên đấu giá (duyệt, tạm dừng, tiếp tục, hủy), xử lý khiếu nại và báo cáo, cảnh báo gian lận, thống kê tổng quan. |
-| **Thông báo** | Thông báo trong ứng dụng (đếm chưa đọc, đánh dấu đã đọc) và email. |
-| **Tệp tin** | Upload và phục vụ tệp (ảnh sản phẩm, minh chứng) lưu trên đĩa cục bộ. |
+| **Người dùng**            | Hồ sơ cá nhân, sổ địa chỉ, đổi mật khẩu, lịch sử hoạt động, đăng ký xác minh người bán.                                                                          |
+| **Người bán**             | Quản lý sản phẩm và hình ảnh, tạo/gửi duyệt phiên đấu giá, quản lý đơn hàng, thống kê doanh thu.                                                                 |
+| **Đấu giá**               | Danh sách và chi tiết phiên đấu giá công khai, đặt giá an toàn khi đồng thời, lịch sử bid, kết quả phiên.                                                        |
+| **Đơn hàng & hậu mãi**    | Đánh giá đơn hàng, khiếu nại, yêu cầu hoàn tiền.                                                                                                                 |
+| **Quản trị**              | Kiểm duyệt sản phẩm/phiên đấu giá (duyệt, tạm dừng, tiếp tục, hủy), xử lý khiếu nại và báo cáo, cảnh báo gian lận, thống kê tổng quan.                           |
+| **Thông báo**             | Thông báo trong ứng dụng (đếm chưa đọc, đánh dấu đã đọc) và email.                                                                                               |
+| **Tệp tin**               | Upload và phục vụ tệp (ảnh sản phẩm, minh chứng) lưu trên đĩa cục bộ.                                                                                            |
 
 ## Công nghệ sử dụng
 
@@ -90,12 +85,12 @@ Kiến trúc phân lớp: `domain` → `repository` → `service` (+ `dto`, `map
 
 ## Yêu cầu hệ thống
 
-| Công cụ | Phiên bản |
-| --- | --- |
-| JDK | 21 |
-| Node.js | 24.21+ (chỉ cần cho Prettier/Husky) |
-| Docker & Docker Compose | Bản mới nhất |
-| PostgreSQL, Redis | Chạy qua Docker Compose (xem bên dưới) |
+| Công cụ                 | Phiên bản                              |
+| ----------------------- | -------------------------------------- |
+| JDK                     | 21                                     |
+| Node.js                 | 24.21+ (chỉ cần cho Prettier/Husky)    |
+| Docker & Docker Compose | Bản mới nhất                           |
+| PostgreSQL, Redis       | Chạy qua Docker Compose (xem bên dưới) |
 
 ## Cài đặt và chạy
 
@@ -143,11 +138,11 @@ docker compose -f src/main/docker/services.yml down
 
 ## Cấu hình
 
-| Biến / thuộc tính | Mô tả |
-| --- | --- |
-| `SPRING_MAIL_USERNAME` | Tài khoản Gmail gửi email OTP/thông báo |
-| `SPRING_MAIL_PASSWORD` | App Password của Gmail |
-| `SPRING_PROFILES_ACTIVE` | Profile chạy (`dev`, `prod`, `api-docs`...) |
+| Biến / thuộc tính              | Mô tả                                          |
+| ------------------------------ | ---------------------------------------------- |
+| `SPRING_MAIL_USERNAME`         | Tài khoản Gmail gửi email OTP/thông báo        |
+| `SPRING_MAIL_PASSWORD`         | App Password của Gmail                         |
+| `SPRING_PROFILES_ACTIVE`       | Profile chạy (`dev`, `prod`, `api-docs`...)    |
 | `application.file-storage.dir` | Thư mục lưu file upload (mặc định `./uploads`) |
 
 Cấu hình chi tiết nằm trong `src/main/resources/config/application*.yml`. Không commit secret thật vào repo.
@@ -169,18 +164,18 @@ Cấu hình chi tiết nằm trong `src/main/resources/config/application*.yml`.
 
 Các nhóm endpoint chính:
 
-| Prefix | Chức năng |
-| --- | --- |
-| `/api/auth` | Đăng ký, OTP, đăng nhập, refresh token, quên mật khẩu |
-| `/api/users/me` | Hồ sơ, địa chỉ, phiên đăng nhập, khiếu nại của người dùng |
-| `/api/sellers` | Hồ sơ người bán, xác minh người bán |
-| `/api/seller/products`, `/api/seller/auctions` | Quản lý sản phẩm và phiên đấu giá của người bán |
-| `/api/seller/orders`, `/api/seller/statistics` | Đơn hàng và thống kê doanh thu |
-| `/api/auctions` | Phiên đấu giá công khai, đặt giá, kết quả |
-| `/api/orders/{orderId}/reviews` | Đánh giá đơn hàng |
-| `/api/me/notifications`, `/api/me/refunds` | Thông báo, hoàn tiền |
-| `/api/categories`, `/api/files` | Danh mục, upload/tải tệp |
-| `/api/admin/**` | Kiểm duyệt, hỗ trợ, khiếu nại, gian lận, thống kê |
+| Prefix                                         | Chức năng                                                 |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| `/api/auth`                                    | Đăng ký, OTP, đăng nhập, refresh token, quên mật khẩu     |
+| `/api/users/me`                                | Hồ sơ, địa chỉ, phiên đăng nhập, khiếu nại của người dùng |
+| `/api/sellers`                                 | Hồ sơ người bán, xác minh người bán                       |
+| `/api/seller/products`, `/api/seller/auctions` | Quản lý sản phẩm và phiên đấu giá của người bán           |
+| `/api/seller/orders`, `/api/seller/statistics` | Đơn hàng và thống kê doanh thu                            |
+| `/api/auctions`                                | Phiên đấu giá công khai, đặt giá, kết quả                 |
+| `/api/orders/{orderId}/reviews`                | Đánh giá đơn hàng                                         |
+| `/api/me/notifications`, `/api/me/refunds`     | Thông báo, hoàn tiền                                      |
+| `/api/categories`, `/api/files`                | Danh mục, upload/tải tệp                                  |
+| `/api/admin/**`                                | Kiểm duyệt, hỗ trợ, khiếu nại, gian lận, thống kê         |
 
 ## Kiểm thử và chất lượng mã
 
@@ -214,7 +209,7 @@ docker build -t auction-backend .
 docker run -p 8080:8080 --env-file .env auction-backend
 ```
 
-Image chạy với profile `prod,api-docs` và mở cổng `8080`.
+Image chạy với profile `prod` (Swagger tắt) và mở cổng `8080`. Cần Swagger khi chạy thử thì thêm `-e SPRING_PROFILES_ACTIVE=prod,api-docs`.
 
 **CI/CD:** GitHub Actions ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)) chạy Checkstyle, build và test khi push hoặc mở pull request vào `main`.
 

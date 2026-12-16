@@ -169,6 +169,41 @@ class AiImageCheckServiceTest {
     }
 
     @Test
+    void lambdaFunctionUrlRequestsAreSignedWithSigV4() throws Exception {
+        ApplicationProperties props = new ApplicationProperties();
+        props.getAiImage().setEnabled(true);
+        props.getAiImage().setServiceUrl("https://abc123xyz.lambda-url.ap-southeast-1.on.aws/");
+        props.getAiImage().setThreshold(0.85);
+
+        HttpClient httpClient = mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> resp = mock(HttpResponse.class);
+        when(resp.statusCode()).thenReturn(200);
+        when(resp.body()).thenReturn("{\"isAiGenerated\":false,\"fakeProbability\":0.10}");
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(resp);
+
+        LambdaUrlSigner signer = new LambdaUrlSigner(() ->
+            software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create("AKIDEXAMPLE", "secretKeyExample")
+            )
+        );
+        AiImageCheckService service = new AiImageCheckService(imageAnalysisRepository, props, new ObjectMapper(), null, httpClient, signer);
+
+        service.verifyProductImageBytesBeforeUpload("real.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        HttpRequest sent = captor.getValue();
+        assertThat(sent.uri().toString()).isEqualTo("https://abc123xyz.lambda-url.ap-southeast-1.on.aws/predict");
+        assertThat(sent.headers().firstValue("Authorization")).hasValueSatisfying(value ->
+            assertThat(value).startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/").contains("/ap-southeast-1/lambda/aws4_request")
+        );
+        assertThat(sent.headers().firstValue("Content-Type")).hasValueSatisfying(value ->
+            assertThat(value).startsWith("multipart/form-data; boundary=")
+        );
+    }
+
+    @Test
     void computeAiCheckStatusReturnsNeedsReviewWhenAnyImageExceeds60PercentAndNoneFailed() {
         ProductImage img1 = buildImage(1L);
         ProductImage img2 = buildImage(2L);

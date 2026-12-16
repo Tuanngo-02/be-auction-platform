@@ -101,3 +101,80 @@ jobs:
           echo "### Backend image published" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`${{ env.IMAGE_NAME }}:latest\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`${{ env.IMAGE_NAME }}:${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Deploys to AWS with short-lived credentials from GitHub OIDC (no access key stored in GitHub).
+  # The IAM role trusts only repo:Tuanngo-02/be-auction-platform:ref:refs/heads/main, so this job must
+  # not use a GitHub `environment:` (that would change the token's `sub` claim and the role would refuse it).
+  deploy-aws:
+    name: Deploy to AWS (ECS)
+    needs: ci
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm # native ARM64 build for the Graviton (t4g) instances
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # lets the job request the OIDC token that AWS exchanges for the role
+    env:
+      AWS_REGION: ap-southeast-1
+      ECR_REPOSITORY: auctionhub/api
+      ECS_CLUSTER: ah-prod-cluster
+      ECS_SERVICE: ah-prod-api-svc
+      TASK_FAMILY: ah-prod-api
+      CONTAINER_NAME: api
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Get AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::819947220662:role/ah-prod-github-deploy
+          role-session-name: gha-api-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha,scope=api-arm64
+          cache-to: type=gha,mode=max,scope=api-arm64
+
+      # The live task definition on AWS is the source of truth (env vars, SSM secrets, roles);
+      # only the image changes on each deploy.
+      - name: Download current task definition
+        run: aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition > task-definition.json
+
+      - name: Set new image in task definition
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+
+      # Registers a new revision and rolls the service. The service's deployment circuit breaker
+      # rolls back to the previous revision if the new task cannot start.
+      - name: Deploy to ECS
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          service: ${{ env.ECS_SERVICE }}
+          wait-for-service-stability: true
+          wait-for-minutes: 30
+
+      - name: Summary
+        run: |
+          echo "### Backend deployed to ECS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Image: \`${{ env.ECR_REPOSITORY }}:${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Task definition: \`${{ steps.deploy.outputs.task-definition-arn }}\`" >> "$GITHUB_STEP_SUMMARY"
