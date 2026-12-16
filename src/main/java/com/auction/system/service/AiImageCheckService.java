@@ -58,6 +58,8 @@ public class AiImageCheckService {
     private final ObjectMapper objectMapper;
     private final FileStorageService fileStorageService;
     private final HttpClient httpClient;
+    /** Ký SigV4 khi service-url là Lambda Function URL (AWS_IAM); URL khác giữ nguyên. */
+    private final LambdaUrlSigner lambdaUrlSigner;
     /** Cloud name Cloudinary đã cấu hình (rỗng = không chấp nhận URL Cloudinary). */
     private final String cloudinaryCloudName;
 
@@ -81,6 +83,18 @@ public class AiImageCheckService {
         FileStorageService fileStorageService,
         HttpClient httpClient
     ) {
+        this(imageAnalysisRepository, applicationProperties, objectMapper, fileStorageService, httpClient, null);
+    }
+
+    AiImageCheckService(
+        ImageAnalysisRepository imageAnalysisRepository,
+        ApplicationProperties applicationProperties,
+        ObjectMapper objectMapper,
+        FileStorageService fileStorageService,
+        HttpClient httpClient,
+        LambdaUrlSigner lambdaUrlSigner
+    ) {
+        this.lambdaUrlSigner = lambdaUrlSigner != null ? lambdaUrlSigner : LambdaUrlSigner.withDefaultCredentials();
         this.imageAnalysisRepository = imageAnalysisRepository;
         this.aiImageProps = applicationProperties != null ? applicationProperties.getAiImage() : new ApplicationProperties.AiImage();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
@@ -145,7 +159,7 @@ public class AiImageCheckService {
         enforceThreshold(result);
         boolean aiGenerated = result.isAiGenerated(aiImageProps.getThreshold());
         boolean needsReview = !aiGenerated && result.fakeProbability() > aiImageProps.getReviewThreshold();
-        String label = aiGenerated ? "Fake(AI)" : (needsReview ? "NEEDS_REVIEW" : "Real");
+        String label = aiGenerated ? "Fake(AI)" : needsReview ? "NEEDS_REVIEW" : "Real";
         return new AiCheckResult(true, aiGenerated, result.fakeProbability(), label, needsReview);
     }
 
@@ -305,24 +319,51 @@ public class AiImageCheckService {
             throw new BadRequestServiceException("Không thể đóng gói ảnh gửi kiểm tra AI", ENTITY_NAME, "aicheckunavailable");
         }
 
-        HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create(normalizeBaseUrl() + "/predict"))
-            .timeout(Duration.ofMillis(Math.max(1000L, aiImageProps.getTimeoutMs())))
-            .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-            .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-            .build();
+        URI uri = URI.create(normalizeBaseUrl() + "/predict");
+        String multipartType = "multipart/form-data; boundary=" + boundary;
+        HttpRequest request;
+        try {
+            request = lambdaUrlSigner
+                .sign(
+                    HttpRequest.newBuilder()
+                        .uri(uri)
+                        .timeout(Duration.ofMillis(Math.max(1000L, aiImageProps.getTimeoutMs())))
+                        .header("Content-Type", multipartType)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(body)),
+                    uri,
+                    "POST",
+                    Map.of("Content-Type", multipartType),
+                    body
+                )
+                .build();
+        } catch (RuntimeException ex) {
+            LOG.warn("Failed to sign AI image request: {}", ex.toString());
+            throw new BadRequestServiceException(
+                "Không thể kiểm tra xác thực ảnh AI lúc này, vui lòng thử lại sau",
+                ENTITY_NAME,
+                "aicheckunavailable"
+            );
+        }
 
         return executePredictionRequest(request);
     }
 
     private PredictionResult callPredictUrl(String imageUrl) {
         try {
-            String jsonBody = objectMapper.writeValueAsString(Map.of("imageUrl", imageUrl));
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(normalizeBaseUrl() + "/predict-url"))
-                .timeout(Duration.ofMillis(Math.max(1000L, aiImageProps.getTimeoutMs())))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+            byte[] jsonBody = objectMapper.writeValueAsBytes(Map.of("imageUrl", imageUrl));
+            URI uri = URI.create(normalizeBaseUrl() + "/predict-url");
+            HttpRequest request = lambdaUrlSigner
+                .sign(
+                    HttpRequest.newBuilder()
+                        .uri(uri)
+                        .timeout(Duration.ofMillis(Math.max(1000L, aiImageProps.getTimeoutMs())))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(jsonBody)),
+                    uri,
+                    "POST",
+                    Map.of("Content-Type", "application/json"),
+                    jsonBody
+                )
                 .build();
             return executePredictionRequest(request);
         } catch (BadRequestServiceException ex) {

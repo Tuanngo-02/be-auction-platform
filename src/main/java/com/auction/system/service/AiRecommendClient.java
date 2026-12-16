@@ -37,6 +37,8 @@ public class AiRecommendClient {
     private final ApplicationProperties.AiRecommend props;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    /** Ký SigV4 khi service-url là Lambda Function URL (AWS_IAM); URL khác giữ nguyên. */
+    private final LambdaUrlSigner lambdaUrlSigner;
 
     @Autowired
     public AiRecommendClient(ApplicationProperties applicationProperties) {
@@ -44,6 +46,16 @@ public class AiRecommendClient {
     }
 
     AiRecommendClient(ApplicationProperties applicationProperties, ObjectMapper objectMapper, HttpClient httpClient) {
+        this(applicationProperties, objectMapper, httpClient, null);
+    }
+
+    AiRecommendClient(
+        ApplicationProperties applicationProperties,
+        ObjectMapper objectMapper,
+        HttpClient httpClient,
+        LambdaUrlSigner lambdaUrlSigner
+    ) {
+        this.lambdaUrlSigner = lambdaUrlSigner != null ? lambdaUrlSigner : LambdaUrlSigner.withDefaultCredentials();
         this.props = applicationProperties != null ? applicationProperties.getAiRecommend() : new ApplicationProperties.AiRecommend();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.httpClient =
@@ -57,12 +69,11 @@ public class AiRecommendClient {
 
     /** Tên mô hình đang chạy (GET /health); rỗng nếu dịch vụ chưa sẵn sàng. */
     public Optional<String> currentModel() {
-        HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl() + "/health"))
-            .timeout(timeout())
-            .GET()
-            .build();
         try {
+            URI uri = URI.create(baseUrl() + "/health");
+            HttpRequest request = lambdaUrlSigner
+                .sign(HttpRequest.newBuilder().uri(uri).timeout(timeout()).GET(), uri, "GET", Map.of(), null)
+                .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() != 200) {
                 LOG.debug("AI recommend service not ready: status {}", response.statusCode());
@@ -94,11 +105,20 @@ public class AiRecommendClient {
                 node.put("brand", item.brand());
                 node.put("description", item.description());
             }
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl() + "/embed"))
-                .timeout(timeout())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body), StandardCharsets.UTF_8))
+            byte[] json = objectMapper.writeValueAsBytes(body);
+            URI uri = URI.create(baseUrl() + "/embed");
+            HttpRequest request = lambdaUrlSigner
+                .sign(
+                    HttpRequest.newBuilder()
+                        .uri(uri)
+                        .timeout(timeout())
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(json)),
+                    uri,
+                    "POST",
+                    Map.of("Content-Type", "application/json"),
+                    json
+                )
                 .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() != 200) {
