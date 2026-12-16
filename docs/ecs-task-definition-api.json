@@ -1,0 +1,82 @@
+{
+  "family": "ah-prod-api",
+  "requiresCompatibilities": ["EC2"],
+  "networkMode": "awsvpc",
+  "runtimePlatform": { "cpuArchitecture": "ARM64", "operatingSystemFamily": "LINUX" },
+  "executionRoleArn": "arn:aws:iam::819947220662:role/ah-prod-ecs-task-execution",
+  "taskRoleArn": "arn:aws:iam::819947220662:role/ah-prod-api-task",
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "819947220662.dkr.ecr.ap-southeast-1.amazonaws.com/auctionhub/api:v2",
+      "essential": true,
+      "cpu": 1024,
+      "memory": 1600,
+      "memoryReservation": 1200,
+      "portMappings": [{ "containerPort": 8080, "hostPort": 8080, "protocol": "tcp" }],
+      "environment": [
+        { "name": "SPRING_PROFILES_ACTIVE", "value": "prod" },
+        { "name": "JAVA_TOOL_OPTIONS", "value": "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError" },
+        { "name": "SERVER_FORWARD_HEADERS_STRATEGY", "value": "framework" },
+
+        { "name": "JHIPSTER_CACHE_REDIS_CLUSTER", "value": "true" },
+
+        { "name": "FRONTEND_URL", "value": "https://www.auctionhub.cv" },
+        { "name": "JHIPSTER_MAIL_BASE_URL", "value": "https://www.auctionhub.cv" },
+
+        { "name": "SPRING_MAIL_HOST", "value": "smtp.gmail.com" },
+        { "name": "SPRING_MAIL_PORT", "value": "587" },
+        { "name": "SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH", "value": "true" },
+        { "name": "SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE", "value": "true" },
+
+        { "name": "CLOUDINARY_UPLOAD_PRESET", "value": "auction-system" },
+
+        { "name": "PAYMENT_SANDBOX_ENABLED", "value": "false" },
+
+        { "name": "AI_IMAGE_CHECK_ENABLED", "value": "true" },
+        { "name": "AI_IMAGE_SERVICE_URL", "value": "https://m5ep7hvmgywlncdprmwh3iyosu0hdshm.lambda-url.ap-southeast-1.on.aws" },
+        { "name": "AI_IMAGE_TIMEOUT_MS", "value": "30000" },
+
+        { "name": "AI_RECOMMEND_ENABLED", "value": "true" },
+        { "name": "AI_RECOMMEND_SERVICE_URL", "value": "https://ixtsbn4ppdgvuym3izey5c552q0bsrbw.lambda-url.ap-southeast-1.on.aws" },
+        { "name": "AI_RECOMMEND_TIMEOUT_MS", "value": "60000" }
+      ],
+      "secrets": [
+        { "name": "SPRING_DATASOURCE_URL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/DB_URL" },
+        { "name": "SPRING_DATASOURCE_USERNAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/DB_USERNAME" },
+        { "name": "SPRING_DATASOURCE_PASSWORD", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/DB_PASSWORD" },
+
+        { "name": "JHIPSTER_CACHE_REDIS_SERVER", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/REDIS_URL" },
+
+        { "name": "JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/JWT_BASE64_SECRET" },
+
+        { "name": "SUPER_ADMIN_EMAIL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SUPER_ADMIN_EMAIL" },
+        { "name": "SUPER_ADMIN_PASSWORD", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SUPER_ADMIN_PASSWORD" },
+
+        { "name": "SPRING_MAIL_USERNAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/MAIL_USERNAME" },
+        { "name": "SPRING_MAIL_PASSWORD", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/MAIL_PASSWORD" },
+        { "name": "JHIPSTER_MAIL_FROM", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/MAIL_USERNAME" },
+
+        { "name": "CLOUDINARY_CLOUD_NAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/CLOUDINARY_CLOUD_NAME" },
+        { "name": "CLOUDINARY_API_KEY", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/CLOUDINARY_API_KEY" },
+        { "name": "CLOUDINARY_API_SECRET", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/CLOUDINARY_API_SECRET" },
+
+        { "name": "SEPAY_WEBHOOK_API_KEY", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_WEBHOOK_API_KEY" },
+        { "name": "SEPAY_BANK_ACCOUNT", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_BANK_ACCOUNT" },
+        { "name": "SEPAY_BANK_NAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_BANK_NAME" },
+        { "name": "SEPAY_ACCOUNT_NAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_ACCOUNT_NAME" },
+        { "name": "SEPAY_API_TOKEN", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_API_TOKEN" },
+        { "name": "SEPAY_API_BASE_URL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_API_BASE_URL" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ah-prod-api",
+          "awslogs-region": "ap-southeast-1",
+          "awslogs-stream-prefix": "api"
+        }
+      },
+      "stopTimeout": 30
+    }
+  ]
+}

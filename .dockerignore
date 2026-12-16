@@ -1,0 +1,15 @@
+# Allowlist: send only what the Dockerfile needs to the build context.
+# Everything else (node_modules, target, uploads, .git, .env, .ai, docs...) stays out.
+*
+
+!pom.xml
+!mvnw
+!.mvn/
+!src/
+!sonar-project.properties
+!checkstyle.xml
+!README.md
+
+# Never send local secrets, even if they end up under an allowed path
+**/.env
+**/.env.*
