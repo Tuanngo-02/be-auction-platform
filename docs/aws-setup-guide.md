@@ -729,6 +729,10 @@ Vì frontend và API cùng domain, để trống `CORS_ALLOWED_ORIGINS` ở back
 }
 ```
 
+> **Repo bật immutable subject** (mặc định với repo mới của GitHub) thì `sub` có kèm ID: `repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:refs/heads/main`. Dạng ngắn ở trên khi đó bị từ chối (`Not authorized to perform sts:AssumeRoleWithWebIdentity`). Xem đúng tiền tố bằng `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` (trường `sub_claim_prefix`), hoặc tìm sự kiện `AssumeRoleWithWebIdentity` lỗi trong CloudTrail (trường `userIdentity.userName`). Hiện đang dùng:
+> - `repo:Tuanngo-02@189496828/be-auction-platform@1468922817:ref:refs/heads/main`
+> - `repo:Tuanngo-02@189496828/fe-auction-platform@1468923285:ref:refs/heads/main`
+
 Inline policy (rút gọn – thay ARN cho đúng):
 
 ```json
