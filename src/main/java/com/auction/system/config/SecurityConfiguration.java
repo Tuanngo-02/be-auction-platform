@@ -76,6 +76,7 @@ public class SecurityConfiguration {
                     .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/files/*", "/api/categories/conditions").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/sellers/*/profile").permitAll()
+                    .requestMatchers("/api/chatbot/**").permitAll()
                     .requestMatchers("/ws/**", "/ws-sockjs/**").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/payment-gateway/sepay/webhook").permitAll()
                     .requestMatchers("/api/admin/auction/**").hasAnyAuthority(AuthoritiesConstants.SUPER_ADMIN, AuthoritiesConstants.SYSTEM_ADMIN, AuthoritiesConstants.AUCTION_ADMIN)
