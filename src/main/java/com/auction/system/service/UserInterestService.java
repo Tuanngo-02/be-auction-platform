@@ -97,6 +97,34 @@ public class UserInterestService {
         return InterestsCodec.decode(json);
     }
 
+    /**
+     * Bỏ một danh mục (vừa bị admin xóa) khỏi sở thích của mọi người dùng, để lần sửa sở thích sau không bị lỗi
+     * "Danh mục không tồn tại" và vector sở thích được sinh lại. Trả về số người dùng đã cập nhật.
+     */
+    public int removeCategoryFromAll(Long categoryId) {
+        if (categoryId == null) {
+            return 0;
+        }
+        int updated = 0;
+        for (User user : userRepository.findAllWithInterestCategories()) {
+            InterestsDTO current = InterestsCodec.decode(user.getInterests());
+            if (!current.getCategoryIds().contains(categoryId)) {
+                continue;
+            }
+            List<Long> remaining = current
+                .getCategoryIds()
+                .stream()
+                .filter(id -> !categoryId.equals(id))
+                .toList();
+            user.setInterests(InterestsCodec.encodeDone(remaining, current.getKeywords(), Instant.now(clock)));
+            userRepository.save(user);
+            evictUserCaches(user);
+            eventPublisher.publishEvent(new InterestsChangedEvent(user.getId()));
+            updated++;
+        }
+        return updated;
+    }
+
     private void store(String json) {
         User user = currentUser();
         user.setInterests(json);
