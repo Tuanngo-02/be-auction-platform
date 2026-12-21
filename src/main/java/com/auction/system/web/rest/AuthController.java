@@ -1,6 +1,7 @@
 package com.auction.system.web.rest;
 
 import com.auction.system.service.AuthModuleService;
+import com.auction.system.service.CaptchaVerifier;
 import com.auction.system.service.dto.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -14,13 +15,19 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthModuleService authService;
+    private final CaptchaVerifier captchaVerifier;
 
-    public AuthController(AuthModuleService authService) {
+    public AuthController(AuthModuleService authService, CaptchaVerifier captchaVerifier) {
         this.authService = authService;
+        this.captchaVerifier = captchaVerifier;
     }
 
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> register(@Valid @RequestBody RegisterRequestDTO req) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> register(
+        @Valid @RequestBody RegisterRequestDTO req,
+        @RequestHeader(value = CaptchaVerifier.HEADER, required = false) String captchaToken
+    ) {
+        captchaVerifier.verify(captchaToken);
         Map<String, Object> result = authService.register(req);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(result));
     }
@@ -36,7 +43,12 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<AuthTokenDTO>> login(@Valid @RequestBody LoginRequestDTO req, HttpServletRequest httpReq) {
+    public ResponseEntity<ApiResponse<AuthTokenDTO>> login(
+        @Valid @RequestBody LoginRequestDTO req,
+        HttpServletRequest httpReq,
+        @RequestHeader(value = CaptchaVerifier.HEADER, required = false) String captchaToken
+    ) {
+        captchaVerifier.verify(captchaToken);
         return ResponseEntity.ok(ApiResponse.success(authService.login(req, httpReq)));
     }
 
@@ -54,7 +66,11 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password/send-otp")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> forgotPasswordSendOtp(@RequestBody Map<String, String> body) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> forgotPasswordSendOtp(
+        @RequestBody Map<String, String> body,
+        @RequestHeader(value = CaptchaVerifier.HEADER, required = false) String captchaToken
+    ) {
+        captchaVerifier.verify(captchaToken);
         String email = body.get("email");
         return ResponseEntity.ok(ApiResponse.success(authService.forgotPasswordSendOtp(email)));
     }

@@ -25,6 +25,8 @@ public class ApplicationProperties {
 
     private final Cf cf = new Cf();
 
+    private final Captcha captcha = new Captcha();
+
     // jhipster-needle-application-properties-property
 
     public Liquibase getLiquibase() {
@@ -53,6 +55,10 @@ public class ApplicationProperties {
 
     public Cf getCf() {
         return cf;
+    }
+
+    public Captcha getCaptcha() {
+        return captcha;
     }
 
     // jhipster-needle-application-properties-property-getter
@@ -260,6 +266,57 @@ public class ApplicationProperties {
 
         public void setCategoryRefreshMs(long categoryRefreshMs) {
             this.categoryRefreshMs = categoryRefreshMs;
+        }
+    }
+
+    /** Cloudflare Turnstile cho đăng nhập / đăng ký / quên mật khẩu (xem CaptchaVerifier). */
+    public static class Captcha {
+
+        private boolean enabled = false;
+        private String secretKey = "";
+        private String verifyUrl = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+        private long timeoutMs = 3000;
+        /** true = Cloudflare không phản hồi thì vẫn cho qua (ghi WARN); false = từ chối. */
+        private boolean failOpen = false;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getSecretKey() {
+            return secretKey;
+        }
+
+        public void setSecretKey(String secretKey) {
+            this.secretKey = secretKey;
+        }
+
+        public String getVerifyUrl() {
+            return verifyUrl;
+        }
+
+        public void setVerifyUrl(String verifyUrl) {
+            this.verifyUrl = verifyUrl;
+        }
+
+        public long getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
+        }
+
+        public boolean isFailOpen() {
+            return failOpen;
+        }
+
+        public void setFailOpen(boolean failOpen) {
+            this.failOpen = failOpen;
         }
     }
 }

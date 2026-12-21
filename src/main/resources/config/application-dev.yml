@@ -131,3 +131,9 @@ jhipster:
 # ===================================================================
 
 # application:
+
+application:
+  captcha:
+    # Secret test chính thức của Cloudflare Turnstile (luôn hợp lệ), không phải bí mật.
+    # Bật thử ở local: CAPTCHA_ENABLED=true ./mvnw (FE dùng site key test 1x00000000000000000000AA)
+    secret-key: ${CAPTCHA_SECRET_KEY:1x0000000000000000000000000000000AA}
