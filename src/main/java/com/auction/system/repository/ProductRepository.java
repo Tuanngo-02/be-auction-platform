@@ -20,4 +20,12 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Product p WHERE p.id = :id")
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
+
+    boolean existsByCategoryId(Long categoryId);
+
+    long countByCategoryId(Long categoryId);
+
+    /** Số sản phẩm theo danh mục: mỗi dòng là {@code [categoryId, count]}. */
+    @Query("SELECT p.categoryId, COUNT(p) FROM Product p WHERE p.categoryId IS NOT NULL GROUP BY p.categoryId")
+    List<Object[]> countGroupByCategory();
 }

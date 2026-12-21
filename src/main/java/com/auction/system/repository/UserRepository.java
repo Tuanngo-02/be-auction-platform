@@ -56,4 +56,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findOneByPhone(String phone);
 
     Page<User> findAllByIdNotNullAndActivatedIsTrue(Pageable pageable);
+
+    /** Người dùng đã chọn danh mục quan tâm (cột {@code interests} có khóa {@code categoryIds}). */
+    @Query("select u from User u where u.interests like '%categoryIds%'")
+    List<User> findAllWithInterestCategories();
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Seed danh mục ban đầu cho prod. Seed ở môi trường dev nằm trong 20261126000004 / 20261206000019 (context "dev"),
+        nên trước đây DB prod dựng mới sẽ không có danh mục nào.
+        Chỉ chạy khi bảng category đang trống, để không đụng danh mục admin đã tạo/sửa qua API quản lý danh mục.
+    -->
+    <changeSet id="20261221000001-1" author="auction-system" context="prod" dbms="postgresql">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM category</sqlCheck>
+        </preConditions>
+        <comment>Seed 12 danh mục ban đầu khi bảng category trống</comment>
+        <sql>
+            INSERT INTO category (category_name) VALUES
+                ('Đồng hồ'),
+                ('Gốm sứ'),
+                ('Laptop &amp; Máy tính'),
+                ('Trang sức'),
+                ('Tranh &amp; Thư pháp'),
+                ('Tượng &amp; Điêu khắc'),
+                ('Đồ thủ công mỹ nghệ'),
+                ('Tiền xu &amp; Tem'),
+                ('Máy ảnh &amp; Ống kính'),
+                ('Điện thoại &amp; Máy tính bảng'),
+                ('Âm thanh &amp; Nhạc cụ'),
+                ('Đồ sưu tầm khác');
+        </sql>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>
