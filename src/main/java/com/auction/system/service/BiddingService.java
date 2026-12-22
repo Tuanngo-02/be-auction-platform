@@ -45,6 +45,7 @@ public class BiddingService {
     private final RedissonClient redissonClient;
     private final SimpMessagingTemplate messagingTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final PublicAuctionService publicAuctionService;
 
     public BiddingService(
         AuctionRepository auctionRepository,
@@ -62,7 +63,8 @@ public class BiddingService {
         ProductImageRepository productImageRepository,
         RedissonClient redissonClient,
         SimpMessagingTemplate messagingTemplate,
-        TransactionTemplate transactionTemplate
+        TransactionTemplate transactionTemplate,
+        PublicAuctionService publicAuctionService
     ) {
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
@@ -80,6 +82,7 @@ public class BiddingService {
         this.redissonClient = redissonClient;
         this.messagingTemplate = messagingTemplate;
         this.transactionTemplate = transactionTemplate;
+        this.publicAuctionService = publicAuctionService;
     }
 
     public Map<String, Object> registerForAuction(Long auctionId) {
@@ -225,6 +228,7 @@ public class BiddingService {
         List<AuctionParticipation> filtered = all
             .stream()
             .filter(p -> status == null || status.isBlank() || status.equalsIgnoreCase(p.getEligibilityStatus()))
+            .sorted(Comparator.comparing(AuctionParticipation::getAuctionId).reversed())
             .toList();
 
         int fromIndex = Math.min(page * size, filtered.size());
@@ -232,14 +236,12 @@ public class BiddingService {
         List<AuctionParticipation> paged = filtered.subList(fromIndex, toIndex);
 
         List<Long> auctionIds = paged.stream().map(AuctionParticipation::getAuctionId).toList();
-        Map<Long, Auction> auctionsById = auctionIds.isEmpty()
+        Map<Long, Map<String, Object>> cardsByAuction = auctionIds.isEmpty()
             ? Map.of()
-            : auctionRepository.findAllById(auctionIds).stream().collect(Collectors.toMap(Auction::getId, Function.identity()));
-
-        List<Long> productIds = auctionsById.values().stream().map(Auction::getProductId).distinct().toList();
-        Map<Long, Product> productsById = productIds.isEmpty()
-            ? Map.of()
-            : productRepository.findAllById(productIds).stream().collect(Collectors.toMap(Product::getId, Function.identity()));
+            : publicAuctionService
+                  .buildAuctionCards(auctionRepository.findAllById(auctionIds))
+                  .stream()
+                  .collect(Collectors.toMap(card -> (Long) card.get("auctionId"), Function.identity()));
 
         Map<Long, Deposit> depositsByAuction = auctionIds.isEmpty()
             ? Map.of()
@@ -250,14 +252,19 @@ public class BiddingService {
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (AuctionParticipation p : paged) {
-            Auction auction = auctionsById.get(p.getAuctionId());
-            Product product = auction != null ? productsById.get(auction.getProductId()) : null;
+            Map<String, Object> card = cardsByAuction.getOrDefault(p.getAuctionId(), Map.of());
             Deposit deposit = depositsByAuction.get(p.getAuctionId());
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("auctionId", p.getAuctionId());
-            item.put("productTitle", product != null ? product.getProductInformation() : null);
-            item.put("auctionStatus", auction != null ? auction.getStatus() : null);
+            item.put("productTitle", card.get("productTitle"));
+            item.put("imageUrl", card.get("imageUrl"));
+            item.put("categoryName", card.get("categoryName"));
+            item.put("currentPrice", card.get("currentPrice"));
+            item.put("bidCount", card.get("bidCount"));
+            item.put("startAt", card.get("startAt"));
+            item.put("endAt", card.get("endAt"));
+            item.put("auctionStatus", card.get("status"));
             item.put("depositStatus", deposit != null ? deposit.getStatus() : "NONE");
             item.put("eligibilityStatus", p.getEligibilityStatus());
             items.add(item);

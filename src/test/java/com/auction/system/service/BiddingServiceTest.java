@@ -97,7 +97,8 @@ class BiddingServiceTest {
             productImageRepository,
             redissonClient,
             messagingTemplate,
-            new TransactionTemplate(mock(PlatformTransactionManager.class))
+            new TransactionTemplate(mock(PlatformTransactionManager.class)),
+            mock(PublicAuctionService.class)
         );
     }
 
