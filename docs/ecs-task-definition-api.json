@@ -39,7 +39,8 @@
 
         { "name": "AI_RECOMMEND_ENABLED", "value": "true" },
         { "name": "AI_RECOMMEND_SERVICE_URL", "value": "https://ixtsbn4ppdgvuym3izey5c552q0bsrbw.lambda-url.ap-southeast-1.on.aws" },
-        { "name": "AI_RECOMMEND_TIMEOUT_MS", "value": "60000" }
+        { "name": "AI_RECOMMEND_TIMEOUT_MS", "value": "60000" },
+        { "name": "CAPTCHA_ENABLED", "value": "true" }
       ],
       "secrets": [
         { "name": "SPRING_DATASOURCE_URL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/DB_URL" },
@@ -66,7 +67,8 @@
         { "name": "SEPAY_BANK_NAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_BANK_NAME" },
         { "name": "SEPAY_ACCOUNT_NAME", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_ACCOUNT_NAME" },
         { "name": "SEPAY_API_TOKEN", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_API_TOKEN" },
-        { "name": "SEPAY_API_BASE_URL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_API_BASE_URL" }
+        { "name": "SEPAY_API_BASE_URL", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/SEPAY_API_BASE_URL" },
+        { "name": "CAPTCHA_SECRET_KEY", "valueFrom": "arn:aws:ssm:ap-southeast-1:819947220662:parameter/auctionhub/prod/TURNSTILE_SECRET_KEY" }
       ],
       "logConfiguration": {
         "logDriver": "awslogs",
