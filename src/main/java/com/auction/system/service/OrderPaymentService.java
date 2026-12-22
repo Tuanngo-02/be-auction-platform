@@ -106,6 +106,7 @@ public class OrderPaymentService {
 
         Optional<Wallet> walletOpt = walletRepository.findByUserId(bidder.getId());
         BigDecimal availableBalance = walletOpt.map(Wallet::getCoinBalance).orElse(BigDecimal.ZERO);
+        BigDecimal heldBidAmount = winningBidHold(walletOpt.orElse(null), ctx);
 
         String shippingAddress = null;
         if (ctx.order.getAddressId() != null) {
@@ -135,6 +136,9 @@ public class OrderPaymentService {
         data.put("lockedDeposit", ctx.lockedDeposit);
         data.put("payableAmount", ctx.payableAmount);
         data.put("availableBalance", availableBalance);
+        // Tiền đang giữ cho chính giá trúng này được dùng để trả đơn, nên phải tính vào khả năng thanh toán.
+        data.put("heldBidAmount", heldBidAmount);
+        data.put("spendableBalance", availableBalance.add(heldBidAmount));
         data.put("shippingAddress", shippingAddress);
         data.put("paymentMethods", availableMethods);
         data.put("createdAt", ctx.order.getCreatedAt());
@@ -152,7 +156,7 @@ public class OrderPaymentService {
             Wallet wallet = walletRepository
                 .findByUserId(bidder.getId())
                 .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
-            if (wallet.getCoinBalance().compareTo(ctx.payableAmount) < 0) {
+            if (wallet.getCoinBalance().add(winningBidHold(wallet, ctx)).compareTo(ctx.payableAmount) < 0) {
                 throw new BadRequestServiceException("Số dư ví không đủ để thanh toán đơn hàng", ENTITY_NAME, "insufficientbalance");
             }
         }
@@ -284,11 +288,20 @@ public class OrderPaymentService {
                 .findByUserIdForUpdate(bidder.getId())
                 .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
 
+            // Ví đã bị trừ đủ giá trúng lúc đặt giá (BID_HOLD): trả khoản giữ về trước rồi mới thu tiền đơn hàng,
+            // nếu không người thắng bị trừ tiền hai lần.
+            releaseWinningBidHold(wallet, ctx, now);
             if (wallet.getCoinBalance().compareTo(ctx.payableAmount) < 0) {
                 throw new BadRequestServiceException("Số dư ví không đủ để thanh toán đơn hàng", ENTITY_NAME, "insufficientbalance");
             }
             wallet.setCoinBalance(wallet.getCoinBalance().subtract(ctx.payableAmount));
             walletRepository.save(wallet);
+        } else {
+            // Đơn được trả qua cổng ngoài: tiền giữ giá không còn dùng tới, trả lại ví để không bị treo.
+            walletRepository.findByUserIdForUpdate(bidder.getId()).ifPresent(holdWallet -> {
+                releaseWinningBidHold(holdWallet, ctx, now);
+                walletRepository.save(holdWallet);
+            });
         }
 
         Payment payment = new Payment();
@@ -492,6 +505,49 @@ public class OrderPaymentService {
         return addresses.isEmpty() ? null : addresses.get(0).getAddressText();
     }
 
+    /**
+     * Tiền đang giữ trong ví cho giá trúng của đơn này. Bằng 0 nếu lượt đặt giá không đi qua BID_HOLD (dữ liệu cũ/seed)
+     * hoặc khoản giữ đã được hoàn. Giao dịch BID_REFUND không gắn phiên nên chặn thêm theo tổng đang giữ của cả ví.
+     */
+    private BigDecimal winningBidHold(Wallet wallet, OrderContext ctx) {
+        if (wallet == null || ctx.winnerDepositId == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal heldForAuction = walletTransactionRepository
+            .findByDepositIdInOrderByCreatedAtAscIdAsc(List.of(ctx.winnerDepositId))
+            .stream()
+            .filter(t -> WalletService.TYPE_BID_HOLD.equals(t.getTransactionType()) && WalletService.STATUS_SUCCESS.equals(t.getStatus()))
+            .map(WalletTransaction::getAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (heldForAuction.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal heldInWallet = WalletService.nz(
+            walletTransactionRepository.sumSuccessAmountByWalletIdAndType(wallet.getId(), WalletService.TYPE_BID_HOLD)
+        ).subtract(
+            WalletService.nz(walletTransactionRepository.sumSuccessAmountByWalletIdAndType(wallet.getId(), WalletService.TYPE_BID_REFUND))
+        );
+        return ctx.winningPrice.min(heldForAuction).min(heldInWallet).max(BigDecimal.ZERO);
+    }
+
+    /** Hoàn khoản giữ giá trúng về ví (ghi BID_REFUND). Gọi khi đã khóa dòng ví; người gọi lưu ví. */
+    private void releaseWinningBidHold(Wallet wallet, OrderContext ctx, Instant now) {
+        BigDecimal held = winningBidHold(wallet, ctx);
+        if (held.signum() <= 0) {
+            return;
+        }
+        wallet.setCoinBalance(wallet.getCoinBalance().add(held));
+        WalletTransaction tx = new WalletTransaction();
+        tx.setWalletId(wallet.getId());
+        tx.setDepositId(ctx.winnerDepositId);
+        tx.setTransactionType(WalletService.TYPE_BID_REFUND);
+        tx.setAmount(held);
+        tx.setStatus(WalletService.STATUS_SUCCESS);
+        tx.setDescription("Tất toán tiền giữ giá của đơn hàng trúng đấu giá #" + ctx.order.getId());
+        tx.setCreatedAt(now);
+        walletTransactionRepository.save(tx);
+    }
+
     private void validateOrderPayable(Long orderId, OrderContext ctx) {
         boolean alreadyPaid = paymentRepository
             .findByOrderIdOrderByCreatedAtDescIdDesc(orderId)
@@ -589,9 +645,10 @@ public class OrderPaymentService {
         }
 
         BigDecimal winningPrice = winningBid.getBidAmount();
-        Optional<Deposit> depositOpt = depositRepository
-            .findTopByAuctionIdAndBidderIdOrderByIdDesc(auction.getId(), bidderId)
-            .filter(d -> "LOCKED".equalsIgnoreCase(d.getStatus()) || "APPLIED".equalsIgnoreCase(d.getStatus()));
+        Optional<Deposit> winnerDeposit = depositRepository.findTopByAuctionIdAndBidderIdOrderByIdDesc(auction.getId(), bidderId);
+        Optional<Deposit> depositOpt = winnerDeposit.filter(
+            d -> "LOCKED".equalsIgnoreCase(d.getStatus()) || "APPLIED".equalsIgnoreCase(d.getStatus())
+        );
         BigDecimal lockedDeposit = depositOpt.map(Deposit::getAmount).orElse(BigDecimal.ZERO);
         Deposit lockedEntity = depositOpt.filter(d -> "LOCKED".equalsIgnoreCase(d.getStatus())).orElse(null);
         BigDecimal payableAmount = winningPrice.subtract(lockedDeposit).max(BigDecimal.ZERO);
@@ -624,7 +681,8 @@ public class OrderPaymentService {
             winningPrice,
             lockedDeposit,
             payableAmount,
-            lockedEntity
+            lockedEntity,
+            winnerDeposit.map(Deposit::getId).orElse(null)
         );
     }
 
@@ -642,6 +700,7 @@ public class OrderPaymentService {
         BigDecimal winningPrice,
         BigDecimal lockedDeposit,
         BigDecimal payableAmount,
-        Deposit lockedDepositEntity
+        Deposit lockedDepositEntity,
+        Long winnerDepositId
     ) {}
 }
