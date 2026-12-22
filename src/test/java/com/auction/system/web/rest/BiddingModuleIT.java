@@ -58,20 +58,16 @@ class BiddingModuleIT {
     @Test
     @Transactional
     void testFullBiddingRestLifecycle() throws Exception {
-        Authority bidderRole = authorityRepository
-            .findById(AuthoritiesConstants.BIDDER)
-            .orElseGet(() -> {
-                Authority a = new Authority();
-                a.setName(AuthoritiesConstants.BIDDER);
-                return authorityRepository.save(a);
-            });
-        Authority sellerRole = authorityRepository
-            .findById(AuthoritiesConstants.SELLER)
-            .orElseGet(() -> {
-                Authority a = new Authority();
-                a.setName(AuthoritiesConstants.SELLER);
-                return authorityRepository.save(a);
-            });
+        Authority bidderRole = authorityRepository.findById(AuthoritiesConstants.BIDDER).orElseGet(() -> {
+            Authority a = new Authority();
+            a.setName(AuthoritiesConstants.BIDDER);
+            return authorityRepository.save(a);
+        });
+        Authority sellerRole = authorityRepository.findById(AuthoritiesConstants.SELLER).orElseGet(() -> {
+            Authority a = new Authority();
+            a.setName(AuthoritiesConstants.SELLER);
+            return authorityRepository.save(a);
+        });
 
         User seller = new User();
         seller.setLogin("bidding_seller_it");
@@ -101,7 +97,7 @@ class BiddingModuleIT {
         Product product = new Product();
         product.setSellerId(seller.getId());
         product.setCategoryId(category.getId());
-        product.setProductInformation("Đồng hồ Bidding IT");
+        product.setProductInformation("Đồng hồ Bidding IT\nThương hiệu: Rolex | Năm sản xuất: 2022 | Xuất xứ: Thụy Sĩ\n---\nMô tả dài");
         product.setApprovalStatus("APPROVED");
         product = productRepository.saveAndFlush(product);
 
@@ -117,8 +113,9 @@ class BiddingModuleIT {
         // 1. Register for auction (#22)
         mockMvc
             .perform(
-                post("/api/auctions/{id}/register", auction.getId())
-                    .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                post("/api/auctions/{id}/register", auction.getId()).with(
+                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
+                )
             )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.eligibilityStatus").value("PENDING_DEPOSIT"));
@@ -143,14 +140,20 @@ class BiddingModuleIT {
             .perform(get("/api/me/auctions/participated").with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.items[0].auctionId").value(auction.getId()))
+            .andExpect(jsonPath("$.data.items[0].productTitle").value("Đồng hồ Bidding IT"))
+            .andExpect(jsonPath("$.data.items[0].auctionStatus").value("ACTIVE"))
+            .andExpect(jsonPath("$.data.items[0].currentPrice").value(5000000))
+            .andExpect(jsonPath("$.data.items[0].bidCount").value(0))
+            .andExpect(jsonPath("$.data.items[0].endAt").exists())
             .andExpect(jsonPath("$.data.items[0].depositStatus").value("LOCKED"))
             .andExpect(jsonPath("$.data.items[0].eligibilityStatus").value("ELIGIBLE"));
 
         // 4. Cancel registration before bidding refunds deposit (#23)
         mockMvc
             .perform(
-                post("/api/auctions/{id}/cancel-registration", auction.getId())
-                    .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                post("/api/auctions/{id}/cancel-registration", auction.getId()).with(
+                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
+                )
             )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("CANCELLED"));
@@ -161,8 +164,9 @@ class BiddingModuleIT {
         // 5. Re-register, bid, and check bid history & results (#26, #27, #28)
         mockMvc
             .perform(
-                post("/api/auctions/{id}/register", auction.getId())
-                    .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                post("/api/auctions/{id}/register", auction.getId()).with(
+                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
+                )
             )
             .andExpect(status().isOk());
 
@@ -185,8 +189,9 @@ class BiddingModuleIT {
 
         mockMvc
             .perform(
-                get("/api/auctions/{id}/my-bids", auction.getId())
-                    .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                get("/api/auctions/{id}/my-bids", auction.getId()).with(
+                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
+                )
             )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data[0].bidAmount").value(5200000));
