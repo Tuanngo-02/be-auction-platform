@@ -246,3 +246,10 @@ application:
     service-url: ${AI_RECOMMEND_SERVICE_URL:http://localhost:8001}
     timeout-ms: ${AI_RECOMMEND_TIMEOUT_MS:10000}
     sync-ms: ${AI_RECOMMEND_SYNC_MS:120000}
+  # Cloudflare Turnstile cho /api/auth/login, /register, /forgot-password/send-otp (FE gửi header X-Captcha-Token)
+  captcha:
+    enabled: ${CAPTCHA_ENABLED:false}
+    secret-key: ${CAPTCHA_SECRET_KEY:}
+    verify-url: ${CAPTCHA_VERIFY_URL:https://challenges.cloudflare.com/turnstile/v0/siteverify}
+    timeout-ms: ${CAPTCHA_TIMEOUT_MS:3000}
+    fail-open: ${CAPTCHA_FAIL_OPEN:false}
