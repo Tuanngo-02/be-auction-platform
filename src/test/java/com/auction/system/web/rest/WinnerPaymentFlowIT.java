@@ -175,6 +175,29 @@ class WinnerPaymentFlowIT {
         assertBidHold(0);
     }
 
+    /** Lỗi 3: ví chỉ đủ đúng giá trúng (đã bị giữ hết) vẫn phải lấy được OTP và thanh toán được. */
+    @Test
+    void winnerWithExactlyEnoughMoneyCanPay() throws Exception {
+        fund(WINNER, "6500000");
+        Long auctionId = newAuction();
+        join(WINNER, auctionId);
+        bid(WINNER, auctionId, "6000000");
+        assertThat(balance(WINNER)).isEqualByComparingTo("0");
+        Long orderId = close(auctionId);
+
+        mvc.perform(as(WINNER, get("/api/orders/{id}/payments/summary", orderId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.payableAmount").value(5_500_000))
+            .andExpect(jsonPath("$.data.availableBalance").value(0))
+            .andExpect(jsonPath("$.data.heldBidAmount").value(6_000_000))
+            .andExpect(jsonPath("$.data.spendableBalance").value(6_000_000));
+
+        pay(orderId, "WALLET");
+
+        assertThat(balance(WINNER)).isEqualByComparingTo("500000");
+        assertBidHold(0);
+    }
+
     private void newUser(String login, String role) {
         User u = new User();
         u.setLogin(login);

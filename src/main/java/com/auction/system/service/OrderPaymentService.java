@@ -106,6 +106,7 @@ public class OrderPaymentService {
 
         Optional<Wallet> walletOpt = walletRepository.findByUserId(bidder.getId());
         BigDecimal availableBalance = walletOpt.map(Wallet::getCoinBalance).orElse(BigDecimal.ZERO);
+        BigDecimal heldBidAmount = winningBidHold(walletOpt.orElse(null), ctx);
 
         String shippingAddress = null;
         if (ctx.order.getAddressId() != null) {
@@ -135,6 +136,9 @@ public class OrderPaymentService {
         data.put("lockedDeposit", ctx.lockedDeposit);
         data.put("payableAmount", ctx.payableAmount);
         data.put("availableBalance", availableBalance);
+        // Tiền đang giữ cho chính giá trúng này được dùng để trả đơn, nên phải tính vào khả năng thanh toán.
+        data.put("heldBidAmount", heldBidAmount);
+        data.put("spendableBalance", availableBalance.add(heldBidAmount));
         data.put("shippingAddress", shippingAddress);
         data.put("paymentMethods", availableMethods);
         data.put("createdAt", ctx.order.getCreatedAt());
@@ -152,7 +156,7 @@ public class OrderPaymentService {
             Wallet wallet = walletRepository
                 .findByUserId(bidder.getId())
                 .orElseThrow(() -> new BadRequestServiceException("Ví người dùng chưa được khởi tạo", ENTITY_NAME, "walletnotfound"));
-            if (wallet.getCoinBalance().compareTo(ctx.payableAmount) < 0) {
+            if (wallet.getCoinBalance().add(winningBidHold(wallet, ctx)).compareTo(ctx.payableAmount) < 0) {
                 throw new BadRequestServiceException("Số dư ví không đủ để thanh toán đơn hàng", ENTITY_NAME, "insufficientbalance");
             }
         }
