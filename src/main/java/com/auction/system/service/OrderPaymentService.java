@@ -292,6 +292,12 @@ public class OrderPaymentService {
             }
             wallet.setCoinBalance(wallet.getCoinBalance().subtract(ctx.payableAmount));
             walletRepository.save(wallet);
+        } else {
+            // Đơn được trả qua cổng ngoài: tiền giữ giá không còn dùng tới, trả lại ví để không bị treo.
+            walletRepository.findByUserIdForUpdate(bidder.getId()).ifPresent(holdWallet -> {
+                releaseWinningBidHold(holdWallet, ctx, now);
+                walletRepository.save(holdWallet);
+            });
         }
 
         Payment payment = new Payment();

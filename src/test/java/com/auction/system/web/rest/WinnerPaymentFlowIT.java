@@ -160,6 +160,21 @@ class WinnerPaymentFlowIT {
         assertBidHold(7_000_000);
     }
 
+    /** Lỗi 2: trả qua cổng ngoài thì tiền giữ giá phải được trả lại ví, không treo mãi. */
+    @Test
+    void externalGatewayPaymentReleasesBidHold() throws Exception {
+        fund(WINNER, "10000000");
+        Long auctionId = newAuction();
+        join(WINNER, auctionId);
+        bid(WINNER, auctionId, "6000000");
+
+        pay(close(auctionId), "SANDBOX");
+
+        // Chỉ mất tiền cọc (đã khấu trừ vào đơn); 5,5tr còn lại trả qua cổng.
+        assertThat(balance(WINNER)).isEqualByComparingTo("9500000");
+        assertBidHold(0);
+    }
+
     private void newUser(String login, String role) {
         User u = new User();
         u.setLogin(login);
