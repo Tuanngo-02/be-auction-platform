@@ -849,6 +849,7 @@ Workflow frontend: `npm ci && npm run build` → 2 lệnh `aws s3 sync/cp` như 
 | NAT sống | EC2 `StatusCheckFailed` của `ah-prod-nat` | ≥ 1 → action *Recover instance* |
 
 4. **AWS Config / GuardDuty / Security Hub**: tốn phí, chưa bật ở giai đoạn này. Có thể bật **GuardDuty 30 ngày dùng thử** để rà soát rồi quyết định.
+5. **Prometheus + Grafana** (máy riêng `ah-prod-monitoring`, ~17,5 USD/tháng): xem `infra/monitoring/README.md`.
 
 ---
 

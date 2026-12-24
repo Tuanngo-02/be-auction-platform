@@ -1,0 +1,181 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AuctionHub production monitoring - one private t4g.small running Prometheus and Grafana
+
+Parameters:
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: >-
+      Amazon Linux 2023 arm64. Chosen once by deploy.sh and then kept, because a new value replaces the
+      instance and loses the stored metrics.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-09a43e459ad7df0bf # ah-prod-vpc
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Default: subnet-0685ffc4f0e6919f6 # ah-prod-app-b (private, internet through the NAT instance)
+  AppSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Default: sg-082c20788a92846ad # ah-prod-sg-app (backend tasks)
+
+Resources:
+  # Holds the files of infra/monitoring/config. No secrets in here.
+  ConfigBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'ah-prod-monitoring-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # No inbound rule at all: Grafana is opened through SSM port forwarding.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: ah-prod-sg-monitoring
+      GroupDescription: Monitoring instance, no inbound access
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+          Description: Scrape the backend, call AWS APIs, pull images
+
+  # The only change to an existing resource: lets this instance read the backend metrics.
+  BackendIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AppSecurityGroupId
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      SourceSecurityGroupId: !Ref SecurityGroup
+      Description: Prometheus scrape from ah-prod-monitoring
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ah-prod-monitoring
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: monitoring
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOwnConfig
+                Effect: Allow
+                Action: [s3:GetObject, s3:ListBucket]
+                Resource: [!GetAtt ConfigBucket.Arn, !Sub '${ConfigBucket.Arn}/*']
+              # AmazonSSMManagedInstanceCore can read every parameter: keep the backend secrets out of reach.
+              - Sid: DenyBackendSecrets
+                Effect: Deny
+                Action: ssm:GetParameter*
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/auctionhub/prod*'
+              - Sid: FindBackendTasks
+                Effect: Allow
+                Action:
+                  - ecs:ListClusters
+                  - ecs:DescribeClusters
+                  - ecs:ListServices
+                  - ecs:DescribeServices
+                  - ecs:ListTasks
+                  - ecs:DescribeTasks
+                  - ecs:DescribeContainerInstances
+                  - ec2:DescribeInstances
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeRegions
+                Resource: '*'
+              - Sid: ReadCloudWatchMetrics
+                Effect: Allow
+                Action:
+                  - cloudwatch:ListMetrics
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:GetMetricStatistics
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:DescribeAlarmsForMetric
+                  - cloudwatch:DescribeAlarmHistory
+                  - logs:DescribeLogGroups
+                  - logs:GetQueryResults
+                  - logs:StopQuery
+                  - tag:GetResources
+                Resource: '*'
+              - Sid: ReadApplicationLogs
+                Effect: Allow
+                Action: [logs:StartQuery, logs:GetLogGroupFields, logs:GetLogEvents]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/ah-prod-api:*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/ah-prod-chatbot:*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/ah-prod-ai-*'
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: ah-prod-monitoring
+      Roles: [!Ref Role]
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: t4g.small
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref SecurityGroup]
+      IamInstanceProfile: !Ref InstanceProfile
+      # "standard" slows the instance down instead of charging for extra CPU credits.
+      CreditSpecification: { CPUCredits: standard }
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2 # containers need the instance role
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeType: gp3, VolumeSize: 20, Encrypted: true, DeleteOnTermination: true }
+      Tags:
+        - { Key: Name, Value: ah-prod-monitoring }
+        - { Key: Project, Value: auctionhub }
+        - { Key: Env, Value: prod }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf install -y docker
+          plugins=/usr/local/lib/docker/cli-plugins
+          mkdir -p $plugins /opt/monitoring
+          curl -fsSL --retry 5 -o $plugins/docker-compose \
+            https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64
+          echo "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce  $plugins/docker-compose" | sha256sum -c
+          chmod +x $plugins/docker-compose
+          systemctl enable --now docker
+
+          # Every 5 minutes: copy the config from S3 and apply it.
+          cat > /etc/systemd/system/monitoring.service <<'UNIT'
+          [Unit]
+          After=docker.service network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=oneshot
+          Environment=AWS_DEFAULT_REGION=${AWS::Region}
+          ExecStart=/usr/bin/aws s3 sync s3://${ConfigBucket} /opt/monitoring --delete --only-show-errors
+          ExecStart=/bin/bash /opt/monitoring/apply.sh
+          UNIT
+          cat > /etc/systemd/system/monitoring.timer <<'UNIT'
+          [Timer]
+          OnBootSec=1min
+          OnUnitInactiveSec=5min
+          [Install]
+          WantedBy=timers.target
+          UNIT
+          systemctl daemon-reload
+          systemctl enable --now monitoring.timer
+
+Outputs:
+  InstanceId:
+    Value: !Ref Instance
+  ConfigBucket:
+    Value: !Ref ConfigBucket

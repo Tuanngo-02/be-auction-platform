@@ -20,10 +20,12 @@ logging:
     com.auction.system: INFO
 
 management:
+  # Read by the private monitoring instance (infra/monitoring). CloudFront only routes /api/* and /ws*, so
+  # /management/prometheus is not reachable from the internet.
   prometheus:
     metrics:
       export:
-        enabled: false
+        enabled: true
 
 spring:
   devtools:
