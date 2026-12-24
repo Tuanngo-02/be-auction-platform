@@ -9,7 +9,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -39,22 +38,25 @@ public class AiRecommendClient {
     private final HttpClient httpClient;
     /** Ký SigV4 khi service-url là Lambda Function URL (AWS_IAM); URL khác giữ nguyên. */
     private final LambdaUrlSigner lambdaUrlSigner;
+    private final AiMetrics aiMetrics;
 
     @Autowired
-    public AiRecommendClient(ApplicationProperties applicationProperties) {
-        this(applicationProperties, new ObjectMapper(), null);
+    public AiRecommendClient(ApplicationProperties applicationProperties, AiMetrics aiMetrics) {
+        this(applicationProperties, new ObjectMapper(), null, null, aiMetrics);
     }
 
     AiRecommendClient(ApplicationProperties applicationProperties, ObjectMapper objectMapper, HttpClient httpClient) {
-        this(applicationProperties, objectMapper, httpClient, null);
+        this(applicationProperties, objectMapper, httpClient, null, AiMetrics.noop());
     }
 
     AiRecommendClient(
         ApplicationProperties applicationProperties,
         ObjectMapper objectMapper,
         HttpClient httpClient,
-        LambdaUrlSigner lambdaUrlSigner
+        LambdaUrlSigner lambdaUrlSigner,
+        AiMetrics aiMetrics
     ) {
+        this.aiMetrics = aiMetrics;
         this.lambdaUrlSigner = lambdaUrlSigner != null ? lambdaUrlSigner : LambdaUrlSigner.withDefaultCredentials();
         this.props = applicationProperties != null ? applicationProperties.getAiRecommend() : new ApplicationProperties.AiRecommend();
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
@@ -74,7 +76,7 @@ public class AiRecommendClient {
             HttpRequest request = lambdaUrlSigner
                 .sign(HttpRequest.newBuilder().uri(uri).timeout(timeout()).GET(), uri, "GET", Map.of(), null)
                 .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = aiMetrics.sendHealthCheck(AiMetrics.RECOMMEND, httpClient, request);
             if (response.statusCode() != 200) {
                 LOG.debug("AI recommend service not ready: status {}", response.statusCode());
                 return Optional.empty();
@@ -120,7 +122,7 @@ public class AiRecommendClient {
                     json
                 )
                 .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = aiMetrics.send(AiMetrics.RECOMMEND, httpClient, request);
             if (response.statusCode() != 200) {
                 LOG.warn(
                     "AI recommend /embed returned status {} body={}",

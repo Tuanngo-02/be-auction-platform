@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -43,17 +42,27 @@ public class ChatbotClient {
     private final HttpClient httpClient;
     /** Ký SigV4 khi service-url là Lambda Function URL (AWS_IAM); URL khác giữ nguyên. */
     private final LambdaUrlSigner lambdaUrlSigner;
+    private final AiMetrics aiMetrics;
 
     @Autowired
     public ChatbotClient(
         @Value("${application.chatbot.enabled:${CHATBOT_ENABLED:true}}") boolean enabled,
         @Value("${application.chatbot.service-url:${CHATBOT_SERVICE_URL:http://localhost:8002}}") String serviceUrl,
-        @Value("${application.chatbot.timeout-ms:${CHATBOT_TIMEOUT_MS:60000}}") long timeoutMs
+        @Value("${application.chatbot.timeout-ms:${CHATBOT_TIMEOUT_MS:60000}}") long timeoutMs,
+        AiMetrics aiMetrics
     ) {
-        this(enabled, serviceUrl, timeoutMs, null, null);
+        this(enabled, serviceUrl, timeoutMs, null, null, aiMetrics);
     }
 
-    ChatbotClient(boolean enabled, String serviceUrl, long timeoutMs, HttpClient httpClient, LambdaUrlSigner lambdaUrlSigner) {
+    ChatbotClient(
+        boolean enabled,
+        String serviceUrl,
+        long timeoutMs,
+        HttpClient httpClient,
+        LambdaUrlSigner lambdaUrlSigner,
+        AiMetrics aiMetrics
+    ) {
+        this.aiMetrics = aiMetrics;
         this.enabled = enabled;
         String base = StringUtils.defaultIfBlank(serviceUrl, "http://localhost:8002").trim();
         this.serviceUrl = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
@@ -75,7 +84,19 @@ public class ChatbotClient {
      * @return dữ liệu theo hợp đồng ChatResponse của chatbot (status, route, answer, citations, ...)
      */
     public Map<String, Object> ask(String message, String sessionId, String clientKey) {
-        return toMap(askRaw(message, sessionId, clientKey));
+        JsonNode response = askRaw(message, sessionId, clientKey);
+        if (enabled) {
+            JsonNode usage = response.path("usage");
+            aiMetrics.recordChatbotResponse(
+                response.path("status").asText(),
+                usage.path("input_tokens").asLong(0),
+                usage.path("output_tokens").asLong(0)
+            );
+        }
+        Map<String, Object> result = toMap(response);
+        // Số token chỉ để theo dõi nội bộ, không trả về trình duyệt.
+        result.remove("usage");
+        return result;
     }
 
     private JsonNode askRaw(String message, String sessionId, String clientKey) {
@@ -101,7 +122,7 @@ public class ChatbotClient {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json));
             headers.forEach(builder::header);
             HttpRequest request = lambdaUrlSigner.sign(builder, uri, "POST", headers, json).build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = aiMetrics.send(AiMetrics.CHATBOT, httpClient, request);
             if (response.statusCode() != 200) {
                 LOG.warn(
                     "Chatbot /v1/chat returned status {} body={}",

@@ -60,6 +60,7 @@ public class AiImageCheckService {
     private final HttpClient httpClient;
     /** Ký SigV4 khi service-url là Lambda Function URL (AWS_IAM); URL khác giữ nguyên. */
     private final LambdaUrlSigner lambdaUrlSigner;
+    private final AiMetrics aiMetrics;
     /** Cloud name Cloudinary đã cấu hình (rỗng = không chấp nhận URL Cloudinary). */
     private final String cloudinaryCloudName;
 
@@ -71,9 +72,10 @@ public class AiImageCheckService {
     public AiImageCheckService(
         ImageAnalysisRepository imageAnalysisRepository,
         ApplicationProperties applicationProperties,
-        FileStorageService fileStorageService
+        FileStorageService fileStorageService,
+        AiMetrics aiMetrics
     ) {
-        this(imageAnalysisRepository, applicationProperties, new ObjectMapper(), fileStorageService, null);
+        this(imageAnalysisRepository, applicationProperties, new ObjectMapper(), fileStorageService, null, null, aiMetrics);
     }
 
     AiImageCheckService(
@@ -83,7 +85,7 @@ public class AiImageCheckService {
         FileStorageService fileStorageService,
         HttpClient httpClient
     ) {
-        this(imageAnalysisRepository, applicationProperties, objectMapper, fileStorageService, httpClient, null);
+        this(imageAnalysisRepository, applicationProperties, objectMapper, fileStorageService, httpClient, null, AiMetrics.noop());
     }
 
     AiImageCheckService(
@@ -92,8 +94,10 @@ public class AiImageCheckService {
         ObjectMapper objectMapper,
         FileStorageService fileStorageService,
         HttpClient httpClient,
-        LambdaUrlSigner lambdaUrlSigner
+        LambdaUrlSigner lambdaUrlSigner,
+        AiMetrics aiMetrics
     ) {
+        this.aiMetrics = aiMetrics;
         this.lambdaUrlSigner = lambdaUrlSigner != null ? lambdaUrlSigner : LambdaUrlSigner.withDefaultCredentials();
         this.imageAnalysisRepository = imageAnalysisRepository;
         this.aiImageProps = applicationProperties != null ? applicationProperties.getAiImage() : new ApplicationProperties.AiImage();
@@ -289,7 +293,10 @@ public class AiImageCheckService {
     }
 
     private void enforceThreshold(PredictionResult result) {
-        if (result.isAiGenerated(aiImageProps.getThreshold())) {
+        boolean aiGenerated = result.isAiGenerated(aiImageProps.getThreshold());
+        boolean needsReview = result.fakeProbability() > aiImageProps.getReviewThreshold();
+        aiMetrics.recordImageResult(aiGenerated ? "ai_generated" : needsReview ? "needs_review" : "real");
+        if (aiGenerated) {
             long percent = Math.round(result.fakeProbability() * 100.0);
             throw new BadRequestServiceException(
                 "Ảnh bị từ chối vì hệ thống phát hiện dấu hiệu ảnh do AI tạo (xác suất " + percent + "%)",
@@ -380,7 +387,7 @@ public class AiImageCheckService {
 
     private PredictionResult executePredictionRequest(HttpRequest request) {
         try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = aiMetrics.send(AiMetrics.IMAGE_CHECK, httpClient, request);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 LOG.warn("AI image service returned status {} body={}", response.statusCode(), response.body());
                 throw new BadRequestServiceException(
