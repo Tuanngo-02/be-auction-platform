@@ -1,0 +1,37 @@
+// Backend log file -> parse -> Loki
+local.file_match "backend" {
+  path_targets = [{"__path__" = "/logs/app.log", "app" = "auction-backend"}]
+}
+
+loki.source.file "backend" {
+  targets    = local.file_match.backend.targets
+  forward_to = [loki.process.backend.receiver]
+}
+
+loki.process "backend" {
+  // Keep a stack trace in the same entry as the line that logged it.
+  stage.multiline {
+    firstline = "^\\d{4}-\\d{2}-\\d{2}T"
+  }
+
+  stage.regex {
+    expression = "^(?P<time>\\S+)\\s+(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\\s"
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  stage.timestamp {
+    source = "time"
+    format = "2006-01-02T15:04:05.000Z07:00"
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

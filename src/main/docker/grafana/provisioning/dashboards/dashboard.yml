@@ -6,6 +6,8 @@ providers:
     folder: ''
     type: file
     disableDeletion: false
+    # > 10s: quét lại file định kỳ thay vì chờ sự kiện của hệ điều hành (không tới được qua ổ đĩa Windows)
+    updateIntervalSeconds: 15
     editable: true
     options:
       path: /etc/grafana/provisioning/dashboards

@@ -152,3 +152,6 @@ Procfile        text
 
 # Production deploy files are copied as-is to a Linux server
 src/main/docker/prod/** text eol=lf
+
+# Contains the boot script of a Linux instance
+infra/monitoring/stack.yml text eol=lf

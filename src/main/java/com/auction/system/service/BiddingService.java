@@ -46,6 +46,7 @@ public class BiddingService {
     private final SimpMessagingTemplate messagingTemplate;
     private final TransactionTemplate transactionTemplate;
     private final PublicAuctionService publicAuctionService;
+    private final BidMetrics bidMetrics;
 
     public BiddingService(
         AuctionRepository auctionRepository,
@@ -64,7 +65,8 @@ public class BiddingService {
         RedissonClient redissonClient,
         SimpMessagingTemplate messagingTemplate,
         TransactionTemplate transactionTemplate,
-        PublicAuctionService publicAuctionService
+        PublicAuctionService publicAuctionService,
+        BidMetrics bidMetrics
     ) {
         this.auctionRepository = auctionRepository;
         this.productRepository = productRepository;
@@ -83,6 +85,7 @@ public class BiddingService {
         this.messagingTemplate = messagingTemplate;
         this.transactionTemplate = transactionTemplate;
         this.publicAuctionService = publicAuctionService;
+        this.bidMetrics = bidMetrics;
     }
 
     public Map<String, Object> registerForAuction(Long auctionId, boolean agreedToTerms) {
@@ -469,11 +472,21 @@ public class BiddingService {
         if (principal == null) {
             return;
         }
+        long startedAt = System.nanoTime();
+        String result = BidMetrics.ERROR;
+        try {
+            result = placeBidWithLock(auctionId, principal, payload);
+        } finally {
+            bidMetrics.record(result, Duration.ofNanos(System.nanoTime() - startedAt));
+        }
+    }
+
+    /** Trả về {@link BidMetrics#ACCEPTED} hoặc mã lỗi đã gửi cho người đặt giá. */
+    private String placeBidWithLock(Long auctionId, Principal principal, PlaceBidMessageDTO payload) {
         String username = principal.getName();
         User bidder = userRepository.findOneByLogin(username).orElse(null);
         if (bidder == null) {
-            sendBidError(username, auctionId, "USER_NOT_FOUND", "Không tìm thấy thông tin người dùng");
-            return;
+            return sendBidError(username, auctionId, "USER_NOT_FOUND", "Không tìm thấy thông tin người dùng");
         }
 
         RLock lock = redissonClient.getLock("lock:auction:" + auctionId);
@@ -481,14 +494,13 @@ public class BiddingService {
         try {
             locked = lock.tryLock(5, -1, TimeUnit.SECONDS);
             if (!locked) {
-                sendBidError(username, auctionId, "LOCK_TIMEOUT", "Hệ thống đang bận, vui lòng thử lại");
-                return;
+                return sendBidError(username, auctionId, "LOCK_TIMEOUT", "Hệ thống đang bận, vui lòng thử lại");
             }
 
-            transactionTemplate.executeWithoutResult(status -> placeBidInTransaction(auctionId, username, bidder, payload));
+            return transactionTemplate.execute(status -> placeBidInTransaction(auctionId, username, bidder, payload));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            sendBidError(username, auctionId, "INTERRUPTED", "Yêu cầu đặt giá bị gián đoạn");
+            return sendBidError(username, auctionId, "INTERRUPTED", "Yêu cầu đặt giá bị gián đoạn");
         } finally {
             if (locked && lock.isHeldByCurrentThread()) {
                 lock.unlock();
@@ -496,7 +508,7 @@ public class BiddingService {
         }
     }
 
-    private void placeBidInTransaction(Long auctionId, String username, User bidder, PlaceBidMessageDTO payload) {
+    private String placeBidInTransaction(Long auctionId, String username, User bidder, PlaceBidMessageDTO payload) {
         // Khóa dòng auction trong DB: chặn ghi đè trạng thái do admin tạm dừng/hủy song song (admin cũng dùng FOR UPDATE).
         Auction auction = auctionRepository.findByIdForUpdate(auctionId).orElse(null);
         Instant now = Instant.now();
@@ -505,14 +517,12 @@ public class BiddingService {
             !"ACTIVE".equalsIgnoreCase(auction.getStatus()) ||
             (auction.getEndAt() != null && auction.getEndAt().isBefore(now))
         ) {
-            sendBidError(username, auctionId, "AUCTION_NOT_ACTIVE", "Phiên đấu giá không còn hoạt động");
-            return;
+            return sendBidError(username, auctionId, "AUCTION_NOT_ACTIVE", "Phiên đấu giá không còn hoạt động");
         }
 
         Product product = productRepository.findById(auction.getProductId()).orElse(null);
         if (product != null && bidder.getId().equals(product.getSellerId())) {
-            sendBidError(username, auctionId, "SELLER_CANNOT_BID", "Người bán không thể tự đặt giá vào phiên của mình");
-            return;
+            return sendBidError(username, auctionId, "SELLER_CANNOT_BID", "Người bán không thể tự đặt giá vào phiên của mình");
         }
 
         Optional<AuctionParticipation> participation = participationRepository.findByAuctionIdAndBidderId(auctionId, bidder.getId());
@@ -523,8 +533,7 @@ public class BiddingService {
             deposit.isEmpty() ||
             !"LOCKED".equalsIgnoreCase(deposit.orElseThrow().getStatus())
         ) {
-            sendBidError(username, auctionId, "DEPOSIT_REQUIRED", "Bạn cần đăng ký và khóa tiền cọc trước khi đặt giá");
-            return;
+            return sendBidError(username, auctionId, "DEPOSIT_REQUIRED", "Bạn cần đăng ký và khóa tiền cọc trước khi đặt giá");
         }
 
         Optional<Bid> previousTopBid = bidRepository.findTopByAuctionIdAndValidityStatusOrderByBidAmountDescPlacedAtAsc(auctionId, "VALID");
@@ -533,8 +542,7 @@ public class BiddingService {
             .orElse(auction.getStartingPrice());
 
         if (payload == null || payload.getBidAmount() == null || payload.getBidAmount().compareTo(minRequired) < 0) {
-            sendBidError(username, auctionId, "INVALID_BID_AMOUNT", "Giá đặt phải lớn hơn hoặc bằng " + minRequired);
-            return;
+            return sendBidError(username, auctionId, "INVALID_BID_AMOUNT", "Giá đặt phải lớn hơn hoặc bằng " + minRequired);
         }
 
         boolean isSameTopBidder = previousTopBid.isPresent() && bidder.getId().equals(previousTopBid.orElseThrow().getBidderId());
@@ -544,8 +552,7 @@ public class BiddingService {
 
         Wallet bidderWallet = walletRepository.findByUserIdForUpdate(bidder.getId()).orElse(null);
         if (bidderWallet == null || bidderWallet.getCoinBalance().compareTo(amountToDeduct) < 0) {
-            sendBidError(username, auctionId, "INSUFFICIENT_BALANCE", "Số dư khả dụng trong ví không đủ để đặt giá mức này");
-            return;
+            return sendBidError(username, auctionId, "INSUFFICIENT_BALANCE", "Số dư khả dụng trong ví không đủ để đặt giá mức này");
         }
 
         bidderWallet.setCoinBalance(bidderWallet.getCoinBalance().subtract(amountToDeduct));
@@ -611,6 +618,7 @@ public class BiddingService {
         if (previousTopBid.isPresent() && !bidder.getId().equals(previousTopBid.orElseThrow().getBidderId())) {
             notifyOutbidUser(previousTopBid.orElseThrow().getBidderId(), auctionId, bid.getBidAmount());
         }
+        return BidMetrics.ACCEPTED;
     }
 
     private void notifyOutbidUser(Long previousBidderId, Long auctionId, BigDecimal newPrice) {
@@ -648,13 +656,14 @@ public class BiddingService {
         }
     }
 
-    private void sendBidError(String username, Long auctionId, String errorCode, String message) {
+    private String sendBidError(String username, Long auctionId, String errorCode, String message) {
         Map<String, Object> errorEvent = new LinkedHashMap<>();
         errorEvent.put("event", "BID_ERROR");
         errorEvent.put("auctionId", auctionId);
         errorEvent.put("errorCode", errorCode);
         errorEvent.put("message", message);
         messagingTemplate.convertAndSendToUser(username, "/queue/errors", errorEvent);
+        return errorCode;
     }
 
     private Map<String, Object> toBidItem(Bid bid, boolean includeAuctionId) {

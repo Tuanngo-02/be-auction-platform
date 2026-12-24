@@ -1,31 +1,84 @@
-# This configuration is intended for development purpose, it's **your** responsibility to harden it for production
-name: auctionsystem
+# Local monitoring stack (development only). Usage, from the repository root:
+#
+#   docker compose -f src/main/docker/monitoring.yml up -d
+#
+#   Grafana    http://localhost:3001 (admin / admin)
+#   Prometheus http://localhost:9090
+#   Alloy      http://localhost:12345
+#   Loki       http://localhost:3100 (API only, browse logs in Grafana)
+#
+# Load test (runs only when called explicitly):
+#
+#   docker compose -f src/main/docker/monitoring.yml run --rm k6
+name: auctionmonitoring
 services:
+  # Collects and stores metrics from the backend running on the host.
   prometheus:
     image: prom/prometheus:v3.14.0
-    volumes:
-      - ./prometheus/:/etc/prometheus/
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
-    # If you want to expose these ports outside your dev PC,
-    # remove the "127.0.0.1:" prefix
+      - '--storage.tsdb.retention.time=7d'
+    volumes:
+      - ./prometheus/:/etc/prometheus/:ro
+      - prometheus-data:/prometheus
     ports:
       - 127.0.0.1:9090:9090
-    # On macOS, remove next line and replace localhost by host.docker.internal in prometheus/prometheus.yml and
-    # grafana/provisioning/datasources/datasource.yml
-    network_mode: 'host' # to test locally running service
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+  # Stores the logs pushed by Alloy.
+  loki:
+    image: grafana/loki:3.7.11
+    command: ['-config.file=/etc/loki/config.yml']
+    volumes:
+      - ./loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    ports:
+      - 127.0.0.1:3100:3100
+
+  # Tails logs/app.log written by the backend and pushes it to Loki.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command: ['run', '--server.http.listen-addr=0.0.0.0:12345', '--storage.path=/var/lib/alloy/data', '/etc/alloy/config.alloy']
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../../../logs:/logs:ro
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      - 127.0.0.1:12345:12345
+    depends_on:
+      - loki
+
+  # Dashboards. Port 3001 because the frontend uses 3000.
   grafana:
     image: grafana/grafana:13.2.2
     volumes:
-      - ./grafana/provisioning/:/etc/grafana/provisioning/
+      - ./grafana/provisioning/:/etc/grafana/provisioning/:ro
+      - grafana-data:/var/lib/grafana
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=admin
       - GF_USERS_ALLOW_SIGN_UP=false
-      - GF_INSTALL_PLUGINS=grafana-piechart-panel
-    # If you want to expose these ports outside your dev PC,
-    # remove the "127.0.0.1:" prefix
     ports:
-      - 127.0.0.1:3000:3000
-    # On macOS, remove next line and replace localhost by host.docker.internal in prometheus/prometheus.yml and
-    # grafana/provisioning/datasources/datasource.yml
-    network_mode: 'host' # to test locally running service
+      - 127.0.0.1:3001:3000
+    depends_on:
+      - prometheus
+      - loki
+
+  # Load testing, excluded from "up" by its profile.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: ['k6']
+    command: ['run', '/scripts/auctions-load.js']
+    environment:
+      - BASE_URL=${BASE_URL:-http://host.docker.internal:8081}
+      - VUS=${VUS:-20}
+    volumes:
+      - ../../../k6:/scripts:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

@@ -1,0 +1,977 @@
+{
+  "uid": "auctionhub-aws",
+  "title": "AuctionHub - Hạ tầng AWS",
+  "description": "Đọc từ CloudWatch, có tính phí theo lượt đọc nên không tự làm mới.",
+  "tags": ["auctionhub"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Lambda AI: thời gian chạy (p95)",
+      "description": "Thời gian chạy bên trong Lambda, chưa tính khởi động nguội.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Duration",
+          "statistic": "p95",
+          "dimensions": {
+            "FunctionName": ["ah-prod-chatbot"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "chatbot"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Duration",
+          "statistic": "p95",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-image"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "kiểm tra ảnh"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Duration",
+          "statistic": "p95",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-recommend"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "gợi ý"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Lambda AI: số lần gọi",
+      "description": "Số lần gọi trong mỗi 5 phút.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Invocations",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-chatbot"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "chatbot"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Invocations",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-image"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "kiểm tra ảnh"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Invocations",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-recommend"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "gợi ý"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Lambda AI: lỗi và bị giới hạn",
+      "description": "Lỗi khi chạy, và số lần bị AWS từ chối vì gọi quá nhiều cùng lúc.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Errors",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-chatbot"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "chatbot"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Errors",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-image"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "kiểm tra ảnh"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Errors",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-recommend"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "gợi ý"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Throttles",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-chatbot"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "chatbot (bị giới hạn)"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Throttles",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-image"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "kiểm tra ảnh (bị giới hạn)"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/Lambda",
+          "metricName": "Throttles",
+          "statistic": "Sum",
+          "dimensions": {
+            "FunctionName": ["ah-prod-ai-recommend"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "gợi ý (bị giới hạn)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Cổng vào (ALB): thời gian phản hồi",
+      "description": "Thời gian backend trả lời, đo tại cổng vào.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "TargetResponseTime",
+          "statistic": "p50",
+          "dimensions": {
+            "LoadBalancer": ["app/ah-prod-alb/d9db6f2941e06fbc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "TargetResponseTime",
+          "statistic": "p95",
+          "dimensions": {
+            "LoadBalancer": ["app/ah-prod-alb/d9db6f2941e06fbc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "p95"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Cổng vào (ALB): lỗi 5xx",
+      "description": "Backend: backend trả lỗi. Cổng vào: không tới được backend.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HTTPCode_Target_5XX_Count",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": ["app/ah-prod-alb/d9db6f2941e06fbc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "backend"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ApplicationELB",
+          "metricName": "HTTPCode_ELB_5XX_Count",
+          "statistic": "Sum",
+          "dimensions": {
+            "LoadBalancer": ["app/ah-prod-alb/d9db6f2941e06fbc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "cổng vào"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Backend trên ECS",
+      "description": "So với phần CPU và RAM đã cấp cho container.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ECS",
+          "metricName": "CPUUtilization",
+          "statistic": "Average",
+          "dimensions": {
+            "ClusterName": ["ah-prod-cluster"],
+            "ServiceName": ["ah-prod-api-svc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "CPU"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ECS",
+          "metricName": "MemoryUtilization",
+          "statistic": "Average",
+          "dimensions": {
+            "ClusterName": ["ah-prod-cluster"],
+            "ServiceName": ["ah-prod-api-svc"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "RAM"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Database (RDS): CPU",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          },
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/RDS",
+          "metricName": "CPUUtilization",
+          "statistic": "Average",
+          "dimensions": {
+            "DBInstanceIdentifier": ["ah-prod-postgres"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "CPU"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Database (RDS): số kết nối",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/RDS",
+          "metricName": "DatabaseConnections",
+          "statistic": "Maximum",
+          "dimensions": {
+            "DBInstanceIdentifier": ["ah-prod-postgres"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "kết nối"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Database (RDS): ổ đĩa còn trống",
+      "description": "Ổ đĩa có 20 GB.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/RDS",
+          "metricName": "FreeStorageSpace",
+          "statistic": "Minimum",
+          "dimensions": {
+            "DBInstanceIdentifier": ["ah-prod-postgres"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "còn trống"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Redis (Valkey): dữ liệu đang giữ",
+      "description": "",
+      "type": "timeseries",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Metrics",
+          "metricQueryType": 0,
+          "metricEditorMode": 0,
+          "namespace": "AWS/ElastiCache",
+          "metricName": "BytesUsedForCache",
+          "statistic": "Average",
+          "dimensions": {
+            "clusterId": ["ah-prod-valkey"]
+          },
+          "matchExact": true,
+          "period": "300",
+          "region": "default",
+          "id": "",
+          "expression": "",
+          "label": "dữ liệu"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Log WARN và ERROR của backend",
+      "description": "Tối đa 100 dòng mới nhất.",
+      "type": "logs",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 10
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Logs",
+          "id": "",
+          "region": "default",
+          "expression": "fields @timestamp, @message | filter @message like /\\b(WARN|ERROR)\\b/ | sort @timestamp desc | limit 100",
+          "logGroups": [
+            {
+              "name": "/ecs/ah-prod-api",
+              "arn": "arn:aws:logs:ap-southeast-1:819947220662:log-group:/ecs/ah-prod-api:*",
+              "accountId": "819947220662"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Log cảnh báo của các dịch vụ AI",
+      "description": "Tối đa 100 dòng mới nhất.",
+      "type": "logs",
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 10
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Logs",
+          "id": "",
+          "region": "default",
+          "expression": "fields @timestamp, @message | filter @message like /(?i)(warning|error|exception|timed out)/ | sort @timestamp desc | limit 100",
+          "logGroups": [
+            {
+              "name": "/aws/lambda/ah-prod-chatbot",
+              "arn": "arn:aws:logs:ap-southeast-1:819947220662:log-group:/aws/lambda/ah-prod-chatbot:*",
+              "accountId": "819947220662"
+            },
+            {
+              "name": "/aws/lambda/ah-prod-ai-image",
+              "arn": "arn:aws:logs:ap-southeast-1:819947220662:log-group:/aws/lambda/ah-prod-ai-image:*",
+              "accountId": "819947220662"
+            },
+            {
+              "name": "/aws/lambda/ah-prod-ai-recommend",
+              "arn": "arn:aws:logs:ap-southeast-1:819947220662:log-group:/aws/lambda/ah-prod-ai-recommend:*",
+              "accountId": "819947220662"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
