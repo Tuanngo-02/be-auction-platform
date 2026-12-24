@@ -202,9 +202,19 @@ class WalletIT {
             .andExpect(status().isBadRequest());
     }
 
+    private void register() throws Exception {
+        mockMvc
+            .perform(
+                post("/api/auctions/" + auction.getId() + "/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"agreedToTerms\":true}")
+            )
+            .andExpect(status().isOk());
+    }
+
     /** Đăng ký + cọc + hủy dùng API của BiddingController (dev); ví hiển thị qua các API wallet. */
     private void registerAndDeposit(long amount) throws Exception {
-        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/register")).andExpect(status().isOk());
+        register();
         mockMvc
             .perform(
                 post("/api/auctions/" + auction.getId() + "/deposit")
@@ -216,7 +226,7 @@ class WalletIT {
     }
 
     @Test
-    void depositStateFollowsBiddingRegisterDepositAndCancel() throws Exception {
+    void depositCannotBeCancelledByBidderOnceLocked() throws Exception {
         topupAndComplete(3_000_000, "SUCCESS");
         mockMvc
             .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
@@ -231,23 +241,46 @@ class WalletIT {
             .andExpect(jsonPath("$.data.registered").value(true))
             .andExpect(jsonPath("$.data.deposited").value(true))
             .andExpect(jsonPath("$.data.canDeposit").value(false))
-            .andExpect(jsonPath("$.data.canCancel").value(true));
+            .andExpect(jsonPath("$.data.canCancel").value(false));
         assertThat(available()).isEqualByComparingTo("1000000");
         mockMvc.perform(get("/api/me/wallet")).andExpect(jsonPath("$.data.lockedBalance").value(2000000.0));
         mockMvc
             .perform(get("/api/me/deposits").param("status", "LOCKED"))
             .andExpect(jsonPath("$.data.items[0].productName").value("Máy ảnh Leica M6"));
 
-        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/cancel-registration")).andExpect(status().isOk());
+        mockMvc
+            .perform(post("/api/auctions/" + auction.getId() + "/cancel-registration"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.depositlocked"));
         mockMvc
             .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
-            .andExpect(jsonPath("$.data.registered").value(false))
-            .andExpect(jsonPath("$.data.depositStatus").value("REFUNDED"));
-        assertThat(available()).isEqualByComparingTo("3000000");
-        // DEPOSIT_LOCK + DEPOSIT_REFUND đều thuộc nhóm DEPOSIT; REFUNDED được gộp vào nhóm "đã hoàn".
-        mockMvc.perform(get("/api/me/wallet/transactions").param("type", "DEPOSIT")).andExpect(jsonPath("$.data.totalElements").value(2));
+            .andExpect(jsonPath("$.data.registered").value(true))
+            .andExpect(jsonPath("$.data.depositStatus").value("LOCKED"));
+        assertThat(available()).isEqualByComparingTo("1000000");
+        mockMvc.perform(get("/api/me/wallet/transactions").param("type", "DEPOSIT")).andExpect(jsonPath("$.data.totalElements").value(1));
+
+        // Dữ liệu cũ còn khoản cọc REFUNDED (hủy đăng ký trước đây): vẫn được gộp vào nhóm "đã hoàn".
+        Deposit legacy = depositRepository
+            .findAll()
+            .stream()
+            .filter(d -> auction.getId().equals(d.getAuctionId()))
+            .findFirst()
+            .orElseThrow();
+        legacy.setStatus("REFUNDED");
+        depositRepository.saveAndFlush(legacy);
         mockMvc.perform(get("/api/me/deposits/summary")).andExpect(jsonPath("$.data.RELEASED.count").value(1));
         mockMvc.perform(get("/api/me/deposits").param("status", "RELEASED")).andExpect(jsonPath("$.data.totalElements").value(1));
+    }
+
+    @Test
+    void registrationWithoutDepositCanBeCancelled() throws Exception {
+        register();
+        mockMvc
+            .perform(get("/api/auctions/" + auction.getId() + "/deposit"))
+            .andExpect(jsonPath("$.data.registered").value(true))
+            .andExpect(jsonPath("$.data.canCancel").value(true));
+        mockMvc.perform(post("/api/auctions/" + auction.getId() + "/cancel-registration")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/auctions/" + auction.getId() + "/deposit")).andExpect(jsonPath("$.data.registered").value(false));
     }
 
     @Test

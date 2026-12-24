@@ -27,7 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Đặt cọc tham gia phiên đấu giá (UC-AUT-BID-03/04/13, WAL-07).
  * <ul>
  *   <li>Trạng thái đăng ký/cọc của tôi trong phiên (số tiền cọc gợi ý = {@link #DEPOSIT_RATE} giá khởi điểm). Đăng ký, đặt cọc,
- *   hủy đăng ký do BiddingService xử lý (hủy → Deposit REFUNDED + giao dịch DEPOSIT_REFUND).</li>
+ *   hủy đăng ký do BiddingService xử lý. Đã khóa cọc thì không tự hủy được, muốn ngừng phải gửi khiếu nại.</li>
  *   <li>Sau khi phiên kết thúc/bị hủy, job định kỳ hoàn cọc cho người không thắng. Cọc của người thắng giữ nguyên LOCKED
  *   để khấu trừ khi thanh toán đơn hàng.</li>
  * </ul>
@@ -41,7 +41,7 @@ public class AuctionDepositService {
     public static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.10");
     public static final String DEPOSIT_LOCKED = "LOCKED";
     public static final String DEPOSIT_RELEASED = "RELEASED";
-    /** Trạng thái do BiddingService đặt khi hủy đăng ký; gộp chung nhóm "đã hoàn" với RELEASED. */
+    /** Trạng thái của dữ liệu cũ (trước đây hủy đăng ký được hoàn cọc ngay); gộp chung nhóm "đã hoàn" với RELEASED. */
     public static final String DEPOSIT_REFUNDED = "REFUNDED";
     public static final String DEPOSIT_DEDUCTED = "DEDUCTED";
     public static final String PARTICIPATION_CANCELLED = "CANCELLED";
@@ -149,12 +149,12 @@ public class AuctionDepositService {
         }
         data.put("canRegister", !own && open && !registered);
         data.put("canDeposit", !locked && reason == null);
-        data.put("canCancel", registered && canCancel(auction, user.getId()));
+        data.put("canCancel", registered && !locked && canCancel(auction, user.getId()));
         data.put("reason", reason);
         return data;
     }
 
-    /** Cùng điều kiện với BiddingService.cancelAuctionRegistration. */
+    /** Cùng điều kiện với BiddingService.cancelAuctionRegistration (chưa kể khoản cọc đang khóa, đã kiểm tra ở nơi gọi). */
     private boolean canCancel(Auction auction, Long userId) {
         return (
             !"FINISHED".equalsIgnoreCase(auction.getStatus()) &&

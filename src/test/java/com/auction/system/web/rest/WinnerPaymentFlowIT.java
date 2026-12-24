@@ -243,7 +243,9 @@ class WinnerPaymentFlowIT {
     }
 
     private void join(String login, Long auctionId) throws Exception {
-        mvc.perform(as(login, post("/api/auctions/{id}/register", auctionId))).andExpect(status().isOk());
+        mvc.perform(as(login, post("/api/auctions/{id}/register", auctionId)).content("{\"agreedToTerms\":true}")).andExpect(
+            status().isOk()
+        );
         mvc.perform(as(login, post("/api/auctions/{id}/deposit", auctionId)).content("{\"amount\":500000}")).andExpect(status().isOk());
     }
 

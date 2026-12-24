@@ -45,6 +45,7 @@ class UserProfileModuleIT {
         reg.setPassword("Password123!");
         reg.setBirthDate(LocalDate.of(2000, 1, 15));
         reg.setRole("SELLER");
+        reg.setAgreedToTerms(true);
 
         MvcResult regRes = mockMvc
             .perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(reg)))
@@ -65,7 +66,11 @@ class UserProfileModuleIT {
         verifyReq.setOtpCode(otp.getOtpCode());
 
         mockMvc
-            .perform(post("/api/auth/verify-email-otp").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(verifyReq)))
+            .perform(
+                post("/api/auth/verify-email-otp")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsBytes(verifyReq))
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.emailVerified").value(true));
 
