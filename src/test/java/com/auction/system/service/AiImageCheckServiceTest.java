@@ -12,6 +12,7 @@ import com.auction.system.domain.ImageAnalysis;
 import com.auction.system.domain.ProductImage;
 import com.auction.system.repository.ImageAnalysisRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -147,7 +148,16 @@ class AiImageCheckServiceTest {
         when(fakeResp.statusCode()).thenReturn(200);
         when(fakeResp.body()).thenReturn("{\"isAiGenerated\":true,\"fakeProbability\":0.91}");
 
-        AiImageCheckService enabledService = new AiImageCheckService(imageAnalysisRepository, props, new ObjectMapper(), null, httpClient);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        AiImageCheckService enabledService = new AiImageCheckService(
+            imageAnalysisRepository,
+            props,
+            new ObjectMapper(),
+            null,
+            httpClient,
+            null,
+            new AiMetrics(registry)
+        );
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
             .thenReturn(realResp)
@@ -166,6 +176,11 @@ class AiImageCheckServiceTest {
         assertThatThrownBy(() -> enabledService.verifyProductImageBytesBeforeUpload("err.jpg", "image/jpeg", new byte[] { 1, 2, 3 }))
             .isInstanceOf(BadRequestServiceException.class)
             .hasMessageContaining("Không thể kiểm tra xác thực ảnh AI");
+
+        // Một ảnh thật, một ảnh AI; lần lỗi chỉ tính là lỗi gọi dịch vụ, không tính là kết quả ảnh
+        assertThat(registry.get(AiMetrics.IMAGE_RESULTS).tag("result", "real").counter().count()).isEqualTo(1);
+        assertThat(registry.get(AiMetrics.IMAGE_RESULTS).tag("result", "ai_generated").counter().count()).isEqualTo(1);
+        assertThat(registry.get(AiMetrics.REQUESTS).tags("service", "image-check", "outcome", "error").timer().count()).isEqualTo(1);
     }
 
     @Test
@@ -187,7 +202,15 @@ class AiImageCheckServiceTest {
                 software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create("AKIDEXAMPLE", "secretKeyExample")
             )
         );
-        AiImageCheckService service = new AiImageCheckService(imageAnalysisRepository, props, new ObjectMapper(), null, httpClient, signer);
+        AiImageCheckService service = new AiImageCheckService(
+            imageAnalysisRepository,
+            props,
+            new ObjectMapper(),
+            null,
+            httpClient,
+            signer,
+            AiMetrics.noop()
+        );
 
         service.verifyProductImageBytesBeforeUpload("real.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
 

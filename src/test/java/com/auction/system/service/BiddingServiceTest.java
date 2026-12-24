@@ -1,6 +1,7 @@
 package com.auction.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -8,6 +9,8 @@ import static org.mockito.Mockito.*;
 import com.auction.system.domain.*;
 import com.auction.system.repository.*;
 import com.auction.system.service.dto.PlaceBidMessageDTO;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.security.Principal;
 import java.time.Instant;
@@ -77,6 +80,8 @@ class BiddingServiceTest {
     @Mock
     private RLock rLock;
 
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
     private BiddingService biddingService;
 
     @BeforeEach
@@ -98,7 +103,8 @@ class BiddingServiceTest {
             redissonClient,
             messagingTemplate,
             new TransactionTemplate(mock(PlatformTransactionManager.class)),
-            mock(PublicAuctionService.class)
+            mock(PublicAuctionService.class),
+            new BidMetrics(meterRegistry)
         );
     }
 
@@ -199,6 +205,29 @@ class BiddingServiceTest {
             .extracting(WalletTransaction::getTransactionType, WalletTransaction::getWalletId)
             .containsExactly(tuple("BID_HOLD", 40L), tuple("BID_REFUND", 50L));
         verify(messagingTemplate, never()).convertAndSendToUser(anyString(), eq("/queue/errors"), any(Object.class));
+        assertOnlyBidResultRecorded("ACCEPTED");
+    }
+
+    @Test
+    void placeBidRealtime_unexpectedException_isRecordedAsErrorAndRethrown() throws Exception {
+        User bidder = new User();
+        bidder.setId(4L);
+        when(userRepository.findOneByLogin("bidder@auctionhub.vn")).thenReturn(Optional.of(bidder));
+        when(redissonClient.getLock("lock:auction:1")).thenReturn(rLock);
+        when(rLock.tryLock(5, -1, TimeUnit.SECONDS)).thenReturn(true);
+        when(rLock.isHeldByCurrentThread()).thenReturn(true);
+        when(auctionRepository.findByIdForUpdate(1L)).thenThrow(new IllegalStateException("db down"));
+        Principal principal = () -> "bidder@auctionhub.vn";
+
+        assertThatThrownBy(() -> biddingService.placeBidRealtime(1L, principal, new PlaceBidMessageDTO())).hasMessage("db down");
+
+        verify(rLock).unlock();
+        assertOnlyBidResultRecorded("ERROR");
+    }
+
+    private void assertOnlyBidResultRecorded(String result) {
+        assertThat(meterRegistry.get(BidMetrics.METER_NAME).tag(BidMetrics.RESULT_TAG, result).timer().count()).isEqualTo(1);
+        assertThat(meterRegistry.get(BidMetrics.METER_NAME).timers().stream().mapToLong(Timer::count).sum()).isEqualTo(1);
     }
 
     @Test
@@ -243,6 +272,7 @@ class BiddingServiceTest {
         verify(bidRepository, never()).save(any());
         verify(messagingTemplate).convertAndSendToUser(eq("bidder@auctionhub.vn"), eq("/queue/errors"), any(Object.class));
         verify(rLock).unlock();
+        assertOnlyBidResultRecorded("INVALID_BID_AMOUNT");
     }
 
     @Test

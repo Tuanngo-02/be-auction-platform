@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Same job name as in local, so both use the same dashboard.
+  - job_name: 'auction-backend'
+    metrics_path: /management/prometheus
+    # Asks ECS where the backend tasks are: their address changes on every deploy.
+    aws_sd_configs:
+      - role: ecs
+        region: ap-southeast-1
+        clusters: ['arn:aws:ecs:ap-southeast-1:819947220662:cluster/ah-prod-cluster']
+        port: 8080
+        refresh_interval: 60s
+    relabel_configs:
+      - source_labels: [__meta_ecs_service, __meta_ecs_last_status]
+        regex: ah-prod-api-svc;RUNNING
+        action: keep
+
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
