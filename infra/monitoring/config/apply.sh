@@ -13,4 +13,4 @@ if [ ! -s /etc/monitoring/grafana_password ]; then
 fi
 
 docker compose up -d --remove-orphans
-curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -X POST http://127.0.0.1:9090/-/reload
+curl -fsS --retry 10 --retry-all-errors --retry-delay 2 -X POST http://127.0.0.1:9090/-/reload
