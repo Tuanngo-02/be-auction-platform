@@ -33,12 +33,20 @@ services:
       # Browsers share cookies between ports of localhost: without its own name, logging in here logs you out of the
       # local Grafana and the other way round.
       - GF_AUTH_LOGIN_COOKIE_NAME=grafana_session_aws
+      - GF_SERVER_ROOT_URL=https://grafana.auctionhub.cv
+      - GF_SECURITY_COOKIE_SECURE=true
+      - GF_SECURITY_STRICT_TRANSPORT_SECURITY=true
+      # No way to show a dashboard to somebody without an account.
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_PUBLIC_DASHBOARDS_ENABLED=false
+      - GF_SNAPSHOTS_ENABLED=false
+      - GF_METRICS_ENABLED=false
     volumes:
       - ./grafana/provisioning/:/etc/grafana/provisioning/:ro
       - /etc/monitoring/grafana_password:/run/secrets/grafana_password:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - 127.0.0.1:3000:3000
+      - 3000:3000 # the security group only lets CloudFront in
     mem_limit: 900m
     logging: *logging
 
