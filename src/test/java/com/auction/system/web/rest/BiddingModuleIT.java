@@ -12,6 +12,7 @@ import com.auction.system.security.AuthoritiesConstants;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,9 @@ class BiddingModuleIT {
 
     @Autowired
     private WalletRepository walletRepository;
+
+    @Autowired
+    private AuctionParticipationRepository participationRepository;
 
     @Autowired
     private BidRepository bidRepository;
@@ -110,12 +114,26 @@ class BiddingModuleIT {
         auction.setStatus("ACTIVE");
         auction = auctionRepository.saveAndFlush(auction);
 
+        // 0. Register without accepting the auction rules is rejected
+        for (String body : List.of("{}", "{\"agreedToTerms\": false}")) {
+            mockMvc
+                .perform(
+                    post("/api/auctions/{id}/register", auction.getId())
+                        .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+                )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("error.termsnotaccepted"));
+        }
+
         // 1. Register for auction (#22)
         mockMvc
             .perform(
-                post("/api/auctions/{id}/register", auction.getId()).with(
-                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
-                )
+                post("/api/auctions/{id}/register", auction.getId())
+                    .with(user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"agreedToTerms\": true}")
             )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.eligibilityStatus").value("PENDING_DEPOSIT"));
@@ -148,28 +166,24 @@ class BiddingModuleIT {
             .andExpect(jsonPath("$.data.items[0].depositStatus").value("LOCKED"))
             .andExpect(jsonPath("$.data.items[0].eligibilityStatus").value("ELIGIBLE"));
 
-        // 4. Cancel registration before bidding refunds deposit (#23)
+        assertThat(
+            participationRepository.findByAuctionIdAndBidderId(auction.getId(), bidder.getId()).orElseThrow().getTermsAcceptedAt()
+        ).isNotNull();
+
+        // 4. Once the deposit is locked the bidder cannot cancel and the deposit stays locked (#23)
         mockMvc
             .perform(
                 post("/api/auctions/{id}/cancel-registration", auction.getId()).with(
                     user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
                 )
             )
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.depositlocked"));
 
-        Wallet refundedWallet = walletRepository.findByUserId(bidder.getId()).orElseThrow();
-        assertThat(refundedWallet.getCoinBalance()).isEqualByComparingTo("10000000");
+        Wallet unchangedWallet = walletRepository.findByUserId(bidder.getId()).orElseThrow();
+        assertThat(unchangedWallet.getCoinBalance()).isEqualByComparingTo("9500000");
 
-        // 5. Re-register, bid, and check bid history & results (#26, #27, #28)
-        mockMvc
-            .perform(
-                post("/api/auctions/{id}/register", auction.getId()).with(
-                    user(bidder.getLogin()).authorities(() -> AuthoritiesConstants.BIDDER)
-                )
-            )
-            .andExpect(status().isOk());
-
+        // 5. Bid, then check bid history & results (#26, #27, #28)
         Bid bid = new Bid();
         bid.setAuctionId(auction.getId());
         bid.setBidderId(bidder.getId());

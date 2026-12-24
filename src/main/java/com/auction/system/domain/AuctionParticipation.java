@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.io.Serial;
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.Objects;
 
 @Entity
@@ -30,6 +31,10 @@ public class AuctionParticipation implements Serializable {
     @Column(name = "eligibility_status", length = 30, nullable = false)
     private String eligibilityStatus = "ELIGIBLE";
 
+    /** Thời điểm đồng ý quy chế đấu giá ở lần đăng ký gần nhất; null với dữ liệu cũ. */
+    @Column(name = "terms_accepted_at")
+    private Instant termsAcceptedAt;
+
     public Long getAuctionId() {
         return auctionId;
     }
@@ -52,6 +57,14 @@ public class AuctionParticipation implements Serializable {
 
     public void setEligibilityStatus(String eligibilityStatus) {
         this.eligibilityStatus = eligibilityStatus;
+    }
+
+    public Instant getTermsAcceptedAt() {
+        return termsAcceptedAt;
+    }
+
+    public void setTermsAcceptedAt(Instant termsAcceptedAt) {
+        this.termsAcceptedAt = termsAcceptedAt;
     }
 
     @Override
