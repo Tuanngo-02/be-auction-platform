@@ -28,6 +28,17 @@ public class RegisterRequestDTO {
 
     private String role;
 
+    /** Người dùng phải tích đồng ý quy chế đấu giá mới được tạo tài khoản. */
+    private Boolean agreedToTerms;
+
+    public Boolean getAgreedToTerms() {
+        return agreedToTerms;
+    }
+
+    public void setAgreedToTerms(Boolean agreedToTerms) {
+        this.agreedToTerms = agreedToTerms;
+    }
+
     public String getRole() {
         return role;
     }

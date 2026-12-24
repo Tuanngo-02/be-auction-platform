@@ -85,7 +85,10 @@ public class BiddingService {
         this.publicAuctionService = publicAuctionService;
     }
 
-    public Map<String, Object> registerForAuction(Long auctionId) {
+    public Map<String, Object> registerForAuction(Long auctionId, boolean agreedToTerms) {
+        if (!agreedToTerms) {
+            throw new BadRequestServiceException("Bạn cần đồng ý với quy chế đấu giá để tham gia phiên", ENTITY_NAME, "termsnotaccepted");
+        }
         User bidder = getCurrentUser();
         Auction auction = findAuctionOrThrow(auctionId);
 
@@ -106,6 +109,7 @@ public class BiddingService {
         participation.setAuctionId(auctionId);
         participation.setBidderId(bidder.getId());
         participation.setEligibilityStatus("PENDING_DEPOSIT");
+        participation.setTermsAcceptedAt(Instant.now());
         participationRepository.save(participation);
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -129,14 +133,18 @@ public class BiddingService {
         if ("FINISHED".equalsIgnoreCase(auction.getStatus()) || "CANCELLED".equalsIgnoreCase(auction.getStatus())) {
             throw new BadRequestServiceException("Không thể hủy đăng ký khi phiên đã kết thúc hoặc bị hủy", ENTITY_NAME, "cannotcancel");
         }
+        // Khóa ví như confirmDeposit: nếu người dùng đang đặt cọc song song thì chờ xong rồi mới kiểm tra khoản cọc.
+        walletRepository.findByUserIdForUpdate(bidder.getId());
+        if (depositRepository.existsByAuctionIdAndBidderIdAndStatus(auctionId, bidder.getId(), "LOCKED")) {
+            throw new BadRequestServiceException(
+                "Bạn đã đặt cọc nên không thể tự hủy tham gia, vui lòng gửi khiếu nại để được hỗ trợ",
+                ENTITY_NAME,
+                "depositlocked"
+            );
+        }
         if (bidRepository.existsByAuctionIdAndBidderId(auctionId, bidder.getId())) {
             throw new BadRequestServiceException("Không thể hủy đăng ký sau khi đã đặt giá", ENTITY_NAME, "alreadybid");
         }
-
-        depositRepository
-            .findTopByAuctionIdAndBidderIdOrderByIdDesc(auctionId, bidder.getId())
-            .filter(d -> "LOCKED".equalsIgnoreCase(d.getStatus()))
-            .ifPresent(deposit -> refundDepositToWallet(bidder.getId(), deposit));
 
         participation.setEligibilityStatus("CANCELLED");
         participationRepository.save(participation);
@@ -647,25 +655,6 @@ public class BiddingService {
         errorEvent.put("errorCode", errorCode);
         errorEvent.put("message", message);
         messagingTemplate.convertAndSendToUser(username, "/queue/errors", errorEvent);
-    }
-
-    private void refundDepositToWallet(Long userId, Deposit deposit) {
-        deposit.setStatus("REFUNDED");
-        depositRepository.save(deposit);
-
-        walletRepository.findByUserIdForUpdate(userId).ifPresent(wallet -> {
-            wallet.setCoinBalance(wallet.getCoinBalance().add(deposit.getAmount()));
-            walletRepository.save(wallet);
-
-            WalletTransaction tx = new WalletTransaction();
-            tx.setWalletId(wallet.getId());
-            tx.setDepositId(deposit.getId());
-            tx.setTransactionType("DEPOSIT_REFUND");
-            tx.setAmount(deposit.getAmount());
-            tx.setStatus("SUCCESS");
-            tx.setCreatedAt(Instant.now());
-            walletTransactionRepository.save(tx);
-        });
     }
 
     private Map<String, Object> toBidItem(Bid bid, boolean includeAuctionId) {

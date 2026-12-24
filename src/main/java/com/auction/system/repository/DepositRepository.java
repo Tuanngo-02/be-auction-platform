@@ -17,6 +17,8 @@ import org.springframework.stereotype.Repository;
 public interface DepositRepository extends JpaRepository<Deposit, Long> {
     boolean existsByAuctionId(Long auctionId);
 
+    boolean existsByAuctionIdAndBidderIdAndStatus(Long auctionId, Long bidderId, String status);
+
     Optional<Deposit> findTopByAuctionIdAndBidderIdOrderByIdDesc(Long auctionId, Long bidderId);
 
     List<Deposit> findByBidderIdAndAuctionIdIn(Long bidderId, Collection<Long> auctionIds);

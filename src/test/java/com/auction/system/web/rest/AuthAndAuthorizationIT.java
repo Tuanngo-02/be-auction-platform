@@ -59,13 +59,11 @@ class AuthAndAuthorizationIT {
     @Test
     @Transactional
     void testAdminActivationFlowAndPermissions() throws Exception {
-        Authority auctionAdminRole = authorityRepository
-            .findById(AuthoritiesConstants.AUCTION_ADMIN)
-            .orElseGet(() -> {
-                Authority a = new Authority();
-                a.setName(AuthoritiesConstants.AUCTION_ADMIN);
-                return authorityRepository.save(a);
-            });
+        Authority auctionAdminRole = authorityRepository.findById(AuthoritiesConstants.AUCTION_ADMIN).orElseGet(() -> {
+            Authority a = new Authority();
+            a.setName(AuthoritiesConstants.AUCTION_ADMIN);
+            return authorityRepository.save(a);
+        });
 
         User pendingAdmin = new User();
         pendingAdmin.setLogin("pending_admin_it");
@@ -98,9 +96,7 @@ class AuthAndAuthorizationIT {
             .andExpect(jsonPath("$.data.accountStatus").value("ACTIVE"));
 
         // 3. Token cannot be reused
-        mockMvc
-            .perform(get("/api/admin/auth/activation").param("token", token))
-            .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/admin/auth/activation").param("token", token)).andExpect(status().isBadRequest());
 
         // 4. GET /api/me/permissions returns roles & permissions
         mockMvc
@@ -117,7 +113,9 @@ class AuthAndAuthorizationIT {
         mockMvc.perform(get("/api/me/permissions")).andExpect(status().isUnauthorized());
 
         // Bidder cannot access admin endpoints
-        mockMvc.perform(get("/api/admin/users").with(user("bidder_test").authorities(() -> "ROLE_BIDDER"))).andExpect(status().isForbidden());
+        mockMvc
+            .perform(get("/api/admin/users").with(user("bidder_test").authorities(() -> "ROLE_BIDDER")))
+            .andExpect(status().isForbidden());
 
         // SUPER_ADMIN inherits ROLE_ADMIN via RoleHierarchy
         mockMvc
@@ -130,7 +128,9 @@ class AuthAndAuthorizationIT {
                 post("/api/users/me/seller-verification")
                     .with(user("seller_test").authorities(() -> "ROLE_SELLER"))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"idCardNumber\":\"048200001111\",\"idCardFrontUrl\":\"https://example.com/front.jpg\",\"idCardBackUrl\":\"https://example.com/back.jpg\"}")
+                    .content(
+                        "{\"idCardNumber\":\"048200001111\",\"idCardFrontUrl\":\"https://example.com/front.jpg\",\"idCardBackUrl\":\"https://example.com/back.jpg\"}"
+                    )
             )
             .andExpect(status().isForbidden());
     }
@@ -144,6 +144,13 @@ class AuthAndAuthorizationIT {
         reg.setPhone("0905777666");
         reg.setPassword("Password123!");
 
+        // Chưa đồng ý quy chế thì không tạo được tài khoản
+        mockMvc
+            .perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(reg)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.termsnotaccepted"));
+        reg.setAgreedToTerms(true);
+
         mockMvc
             .perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(reg)))
             .andExpect(status().isCreated());
@@ -153,7 +160,9 @@ class AuthAndAuthorizationIT {
         unverifiedLogin.setEmailOrPhone("authflow@auctionhub.vn");
         unverifiedLogin.setPassword("Password123!");
         mockMvc
-            .perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(unverifiedLogin)))
+            .perform(
+                post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(unverifiedLogin))
+            )
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.message").value("error.emailnotverified"));
 

@@ -3,6 +3,7 @@ package com.auction.system.web.rest;
 import com.auction.system.service.BiddingService;
 import com.auction.system.service.dto.ApiResponse;
 import com.auction.system.service.dto.ConfirmDepositRequestDTO;
+import com.auction.system.service.dto.RegisterAuctionRequestDTO;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +23,12 @@ public class BiddingController {
     }
 
     @PostMapping("/auctions/{auctionId}/register")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> registerForAuction(@PathVariable("auctionId") Long auctionId) {
-        return ResponseEntity.ok(ApiResponse.success(biddingService.registerForAuction(auctionId)));
+    public ResponseEntity<ApiResponse<Map<String, Object>>> registerForAuction(
+        @PathVariable("auctionId") Long auctionId,
+        @RequestBody(required = false) RegisterAuctionRequestDTO req
+    ) {
+        boolean agreedToTerms = req != null && Boolean.TRUE.equals(req.getAgreedToTerms());
+        return ResponseEntity.ok(ApiResponse.success(biddingService.registerForAuction(auctionId, agreedToTerms)));
     }
 
     @PostMapping("/auctions/{auctionId}/cancel-registration")
