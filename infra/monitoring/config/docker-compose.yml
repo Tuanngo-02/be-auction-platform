@@ -30,13 +30,16 @@ services:
       - GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_password
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_ANALYTICS_REPORTING_ENABLED=false
+      # Browsers share cookies between ports of localhost: without its own name, logging in here logs you out of the
+      # local Grafana and the other way round.
+      - GF_AUTH_LOGIN_COOKIE_NAME=grafana_session_aws
     volumes:
       - ./grafana/provisioning/:/etc/grafana/provisioning/:ro
       - /etc/monitoring/grafana_password:/run/secrets/grafana_password:ro
       - grafana-data:/var/lib/grafana
     ports:
       - 127.0.0.1:3000:3000
-    mem_limit: 700m
+    mem_limit: 900m
     logging: *logging
 
 volumes:
