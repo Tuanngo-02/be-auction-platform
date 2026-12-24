@@ -104,6 +104,13 @@ public class AuthModuleService {
     }
 
     public Map<String, Object> register(RegisterRequestDTO req) {
+        if (!Boolean.TRUE.equals(req.getAgreedToTerms())) {
+            throw new BadRequestServiceException(
+                "Bạn cần đồng ý với quy chế đấu giá để đăng ký tài khoản",
+                ENTITY_NAME,
+                "termsnotaccepted"
+            );
+        }
         String email = req.getEmail().trim().toLowerCase(Locale.ROOT);
         if (userRepository.findOneByEmailIgnoreCase(email).isPresent()) {
             throw new BadRequestServiceException("Email đã được sử dụng", ENTITY_NAME, "emailexists");

@@ -91,7 +91,7 @@ class AuthCaptchaIT {
     void registerWithoutCaptchaCreatesNoAccount() throws Exception {
         String body = """
         {"fullName":"Captcha Bot","email":"captcha-bot@example.com","phone":"0912345678",
-         "password":"Password123!","confirmPassword":"Password123!"}
+         "password":"Password123!","confirmPassword":"Password123!","agreedToTerms":true}
         """;
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         assertThat(users.findOneByEmailIgnoreCase("captcha-bot@example.com")).isEmpty();
