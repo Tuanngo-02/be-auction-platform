@@ -14,6 +14,8 @@
 # ===================================================================
 
 logging:
+  file:
+    name: logs/app.log # read by Alloy (src/main/docker/monitoring.yml)
   level:
     ROOT: DEBUG
     tech.jhipster: DEBUG
