@@ -31,7 +31,7 @@ mkdir -p ~/auctionhub/ai-models && cd ~/auctionhub
 # Chép 3 file trong thư mục này: docker-compose.prod.yml, Caddyfile, .env.example
 scp docker-compose.prod.yml Caddyfile .env.example user@server:~/auctionhub/
 # Model kiểm tra ảnh AI (không có trong Git/image), lấy từ ai-image-service/models/onnx:
-scp legacy_xception_ai_detector.onnx preprocess_config.json user@server:~/auctionhub/ai-models/
+scp xception41_ai_detector.onnx preprocess_config.json user@server:~/auctionhub/ai-models/
 ```
 
 ## 3. Cấu hình `.env`
