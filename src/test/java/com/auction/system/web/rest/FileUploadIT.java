@@ -247,16 +247,9 @@ class FileUploadIT {
     }
 
     @Test
-    void uploadPngDisguisedAsJpgReturnsBadRequest() throws Exception {
-        HttpResponse<byte[]> response = performMultipartUpload(
-            sellerToken,
-            "fake.jpg",
-            MediaType.IMAGE_JPEG_VALUE,
-            VALID_PNG_BYTES,
-            "PRODUCT_IMAGE"
-        );
-
-        assertThat(response.statusCode()).isEqualTo(400);
+    void uploadImageWithWrongExtensionIsStoredWithRealFormat() throws Exception {
+        assertValidUploadAndDownload("wrong.jpg", MediaType.IMAGE_JPEG_VALUE, VALID_PNG_BYTES, ".png", MediaType.IMAGE_PNG_VALUE);
+        assertValidUploadAndDownload("swan.jpg", MediaType.IMAGE_JPEG_VALUE, VALID_WEBP_BYTES, ".webp", "image/webp");
     }
 
     @Test

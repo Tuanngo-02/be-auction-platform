@@ -48,6 +48,17 @@ public class FileStorageService {
         "pdf",
         "application/pdf"
     );
+    /** Đuôi tệp dùng khi lưu nếu đuôi gốc không khớp với định dạng thật của ảnh. */
+    private static final Map<String, String> CONTENT_TYPE_EXTENSIONS = Map.of(
+        "image/jpeg",
+        "jpg",
+        "image/png",
+        "png",
+        "image/webp",
+        "webp",
+        "image/gif",
+        "gif"
+    );
     private static final Pattern SAFE_FILENAME_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]+$");
 
     private final ApplicationProperties applicationProperties;
@@ -64,6 +75,14 @@ public class FileStorageService {
     }
 
     public FileUploadResponseDTO store(String originalFilename, String contentType, long size, InputStream inputStream, String purpose) {
+        return store(validate(originalFilename, contentType, size, inputStream, purpose));
+    }
+
+    /**
+     * Kiểm tra tệp theo nội dung thật, chưa lưu. Ảnh sai đuôi (ví dụ WebP mang đuôi .jpg) vẫn được chấp nhận và
+     * nhận lại đuôi đúng; ảnh giả dạng PDF hoặc ngược lại thì bị từ chối.
+     */
+    public ValidatedFile validate(String originalFilename, String contentType, long size, InputStream inputStream, String purpose) {
         if (inputStream == null || size <= 0) {
             throw new BadRequestServiceException("Tệp tải lên không được để trống", ENTITY_NAME, "fileempty");
         }
@@ -119,7 +138,7 @@ public class FileStorageService {
                 "invalidfilecontent"
             );
         }
-        if (!detectedContentType.equals(expectedContentType)) {
+        if (!isSameKind(detectedContentType, expectedContentType)) {
             throw new BadRequestServiceException(
                 "Phần mở rộng tệp không khớp với nội dung thực tế của tệp",
                 ENTITY_NAME,
@@ -129,7 +148,7 @@ public class FileStorageService {
         if (
             normalizedClientContentType != null &&
             !"application/octet-stream".equals(normalizedClientContentType) &&
-            !normalizedClientContentType.equals(detectedContentType)
+            !isSameKind(detectedContentType, normalizedClientContentType)
         ) {
             throw new BadRequestServiceException(
                 "Loại nội dung tệp không khớp với nội dung thực tế của tệp",
@@ -137,13 +156,29 @@ public class FileStorageService {
                 "contenttypemismatch"
             );
         }
-        if (detectedContentType.startsWith("image/") && !isValidImageStructure(content, detectedContentType)) {
+        if ("PRODUCT_IMAGE".equals(normalizedPurpose) && !isImage(detectedContentType)) {
+            throw new BadRequestServiceException(
+                "Ảnh sản phẩm phải là tệp ảnh (jpg, jpeg, png, webp, gif)",
+                ENTITY_NAME,
+                "productimagerequired"
+            );
+        }
+        if (isImage(detectedContentType) && !isValidImageStructure(content, detectedContentType)) {
             throw new BadRequestServiceException("Tệp ảnh bị lỗi hoặc không đúng cấu trúc", ENTITY_NAME, "invalidimagecontent");
         }
 
-        String storedFileName = UUID.randomUUID() + "." + extension;
+        String storedExtension = detectedContentType.equals(expectedContentType)
+            ? extension
+            : CONTENT_TYPE_EXTENSIONS.get(detectedContentType);
+        return new ValidatedFile(content, detectedContentType, storedExtension, normalizedPurpose);
+    }
+
+    /** Lưu tệp đã qua {@link #validate}. */
+    public FileUploadResponseDTO store(ValidatedFile file) {
+        byte[] content = file.content();
+        String storedFileName = UUID.randomUUID() + "." + file.extension();
         if (cloudinaryStorageService != null && cloudinaryStorageService.isConfigured()) {
-            return cloudinaryStorageService.upload(content, storedFileName, detectedContentType, normalizedPurpose);
+            return cloudinaryStorageService.upload(content, storedFileName, file.contentType(), file.purpose());
         }
         Path storageDir = getStorageDir();
         try {
@@ -185,6 +220,15 @@ public class FileStorageService {
         } catch (IOException ex) {
             throw new ResourceNotFoundException("Không thể đọc tệp");
         }
+    }
+
+    private static boolean isImage(String contentType) {
+        return contentType.startsWith("image/");
+    }
+
+    /** Cùng định dạng, hoặc đều là ảnh. */
+    private static boolean isSameKind(String detectedContentType, String declaredContentType) {
+        return detectedContentType.equals(declaredContentType) || (isImage(detectedContentType) && isImage(declaredContentType));
     }
 
     private String normalizeContentType(String contentType) {
@@ -366,4 +410,7 @@ public class FileStorageService {
     }
 
     public record StoredFile(byte[] content, String contentType) {}
+
+    /** Tệp hợp lệ, với kiểu nội dung và đuôi tệp xác định từ nội dung thật. */
+    public record ValidatedFile(byte[] content, String contentType, String extension, String purpose) {}
 }

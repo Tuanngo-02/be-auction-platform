@@ -390,6 +390,9 @@ public class AiImageCheckService {
             HttpResponse<String> response = aiMetrics.send(AiMetrics.IMAGE_CHECK, httpClient, request);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 LOG.warn("AI image service returned status {} body={}", response.statusCode(), response.body());
+                if (response.statusCode() == 400 && StringUtils.contains(response.body(), "Invalid image content")) {
+                    throw new BadRequestServiceException("Tệp ảnh bị lỗi hoặc không đúng cấu trúc", ENTITY_NAME, "invalidimagecontent");
+                }
                 throw new BadRequestServiceException(
                     "Không thể kiểm tra xác thực ảnh AI lúc này, vui lòng thử lại sau",
                     ENTITY_NAME,
