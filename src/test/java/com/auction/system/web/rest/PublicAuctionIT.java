@@ -110,6 +110,31 @@ class PublicAuctionIT {
 
     @Test
     @Transactional
+    void listShowsOngoingAuctionsFirstAcrossPages() throws Exception {
+        Auction finished = auction("FINISHED");
+        finished.setEndAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+        auctionRepository.saveAndFlush(finished);
+        Auction scheduled = auction("SCHEDULED");
+        Auction active = auction("ACTIVE");
+        active.setEndAt(Instant.now().plus(5, ChronoUnit.DAYS));
+        auctionRepository.saveAndFlush(active);
+
+        String categoryId = product.getCategoryId().toString();
+        mockMvc
+            .perform(get("/api/auctions").param("categoryId", categoryId).param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content", hasSize(2)))
+            .andExpect(jsonPath("$.data.content[0].auctionId").value(active.getId()))
+            .andExpect(jsonPath("$.data.content[1].auctionId").value(scheduled.getId()));
+        mockMvc
+            .perform(get("/api/auctions").param("categoryId", categoryId).param("size", "2").param("page", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content", hasSize(1)))
+            .andExpect(jsonPath("$.data.content[0].auctionId").value(finished.getId()));
+    }
+
+    @Test
+    @Transactional
     void unapprovedAuctionIsNotPublic() throws Exception {
         Auction pending = auction("PENDING_REVIEW");
         mockMvc.perform(get("/api/auctions/{id}", pending.getId())).andExpect(status().isNotFound());

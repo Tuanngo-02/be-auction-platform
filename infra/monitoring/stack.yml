@@ -16,6 +16,9 @@ Parameters:
   AppSecurityGroupId:
     Type: AWS::EC2::SecurityGroup::Id
     Default: sg-082c20788a92846ad # ah-prod-sg-app (backend tasks)
+  CertificateArn:
+    Type: String
+    Default: arn:aws:acm:us-east-1:819947220662:certificate/660aa0c7-bdb0-4832-98ec-c9e637f8a4a3 # *.auctionhub.cv, us-east-1
 
 Resources:
   # Holds the files of infra/monitoring/config. No secrets in here.
@@ -29,7 +32,7 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-  # No inbound rule at all: Grafana is opened through SSM port forwarding.
+  # The only inbound rule is GrafanaIngress.
   SecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -174,7 +177,65 @@ Resources:
           systemctl daemon-reload
           systemctl enable --now monitoring.timer
 
+  # https://grafana.auctionhub.cv -> CloudFront -> Grafana. The instance keeps no public address: CloudFront reaches it
+  # through a VPC origin.
+  GrafanaIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref SecurityGroup
+      IpProtocol: tcp
+      FromPort: 3000
+      ToPort: 3000
+      SourcePrefixListId: pl-31a34658 # com.amazonaws.global.cloudfront.origin-facing
+      Description: Grafana from CloudFront
+
+  GrafanaOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: ah-prod-grafana
+        Arn: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}'
+        HTTPPort: 3000
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+
+  GrafanaDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Grafana (ah-prod-monitoring)
+        Aliases: [grafana.auctionhub.cv]
+        HttpVersion: http2and3
+        PriceClass: PriceClass_200
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: grafana
+            DomainName: !GetAtt Instance.PrivateDnsName
+            VpcOriginConfig:
+              VpcOriginId: !GetAtt GrafanaOrigin.Id
+        DefaultCacheBehavior:
+          TargetOriginId: grafana
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AllViewer
+        CacheBehaviors:
+          # Versioned files of the Grafana interface, the same for everybody.
+          - PathPattern: /public/build/*
+            TargetOriginId: grafana
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+
 Outputs:
+  GrafanaCname:
+    Description: Target of the CNAME record grafana.auctionhub.cv
+    Value: !GetAtt GrafanaDistribution.DomainName
   InstanceId:
     Value: !Ref Instance
   ConfigBucket:

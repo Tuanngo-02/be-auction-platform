@@ -90,7 +90,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
 
   # Kiểm tra ảnh do AI tạo. Model ONNX không có trong image/Git: chép vào ./ai-models trên máy chủ
-  # (legacy_xception_ai_detector.onnx + preprocess_config.json, lấy từ ai-image-service/models/onnx).
+  # (xception41_ai_detector.onnx + preprocess_config.json, lấy từ ai-image-service/models/onnx).
   ai-image-service:
     image: ${AI_IMAGE_REGISTRY:-ghcr.io/longthien123}/ai-image-service:${AI_TAG:-latest}
     restart: unless-stopped

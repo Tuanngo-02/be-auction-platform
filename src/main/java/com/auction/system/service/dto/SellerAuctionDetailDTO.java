@@ -24,6 +24,7 @@ public class SellerAuctionDetailDTO implements Serializable {
     private boolean canEdit;
     private boolean canSubmit;
     private boolean canDelete;
+    private boolean canRelist;
 
     public Long getAuctionId() {
         return auctionId;
@@ -135,5 +136,13 @@ public class SellerAuctionDetailDTO implements Serializable {
 
     public void setCanDelete(boolean canDelete) {
         this.canDelete = canDelete;
+    }
+
+    public boolean isCanRelist() {
+        return canRelist;
+    }
+
+    public void setCanRelist(boolean canRelist) {
+        this.canRelist = canRelist;
     }
 }

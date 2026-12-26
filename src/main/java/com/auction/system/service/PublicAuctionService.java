@@ -12,6 +12,7 @@ import com.auction.system.repository.ProductImageRepository;
 import com.auction.system.repository.ProductRepository;
 import com.auction.system.repository.UserRepository;
 import com.auction.system.security.SecurityUtils;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
@@ -21,7 +22,6 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,13 +88,22 @@ public class PublicAuctionService {
                 }
             }
 
+            // Truy vấn đếm tổng (kiểu Long) không được có ORDER BY
+            if (query != null && Auction.class.equals(query.getResultType())) {
+                // Đang diễn ra trước, rồi tạm dừng, sắp diễn ra, đã kết thúc, đã hủy
+                Expression<Integer> statusRank = cb
+                    .<String, Integer>selectCase(root.get("status"))
+                    .when("ACTIVE", 0)
+                    .when("PAUSED", 1)
+                    .when("SCHEDULED", 2)
+                    .when("CANCELLED", 4)
+                    .otherwise(3);
+                query.orderBy(cb.asc(statusRank), cb.asc(root.get("endAt")), cb.desc(root.get("id")));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
 
-        Page<Auction> auctionPage = auctionRepository.findAll(
-            spec,
-            PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "endAt").and(Sort.by(Sort.Direction.DESC, "id")))
-        );
+        Page<Auction> auctionPage = auctionRepository.findAll(spec, PageRequest.of(safePage, safeSize));
 
         List<Auction> auctions = auctionPage.getContent();
         if (auctions.isEmpty()) {

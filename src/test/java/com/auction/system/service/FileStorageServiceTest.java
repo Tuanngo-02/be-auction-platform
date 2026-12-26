@@ -144,6 +144,22 @@ class FileStorageServiceTest {
     }
 
     @Test
+    void storeAcceptsImageWithWrongImageExtensionAndSavesRealExtension() {
+        assertStoreAndLoad("swan.jpg", "image/jpeg", WEBP_BYTES, ".webp", "image/webp", "PRODUCT_IMAGE");
+        assertStoreAndLoad("photo.png", "image/png", JPEG_BYTES, ".jpg", "image/jpeg", "AVATAR");
+    }
+
+    @Test
+    void storeRejectsPdfAsProductImage() {
+        assertThatThrownBy(() ->
+            fileStorageService.store("doc.pdf", "application/pdf", PDF_BYTES.length, new ByteArrayInputStream(PDF_BYTES), "PRODUCT_IMAGE")
+        )
+            .isInstanceOf(BadRequestServiceException.class)
+            .extracting(ex -> ((BadRequestServiceException) ex).getErrorKey())
+            .isEqualTo("productimagerequired");
+    }
+
+    @Test
     void storeRejectsPdfDisguisedWithPngExtensionAndWritesNothing() throws Exception {
         assertThatThrownBy(() ->
             fileStorageService.store("disguised.png", "image/png", PDF_BYTES.length, new ByteArrayInputStream(PDF_BYTES), "PRODUCT_IMAGE")

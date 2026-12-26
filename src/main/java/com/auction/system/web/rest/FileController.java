@@ -8,8 +8,6 @@ import com.auction.system.service.dto.ApiResponse;
 import com.auction.system.service.dto.FileUploadResponseDTO;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.Locale;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -46,22 +44,23 @@ public class FileController {
         }
         try {
             byte[] bytes = file.getBytes();
-            String normalizedPurpose = StringUtils.isBlank(purpose) ? "PRODUCT_IMAGE" : purpose.trim().toUpperCase(Locale.ROOT);
-            AiImageCheckService.AiCheckResult aiCheckResult = null;
-            if ("PRODUCT_IMAGE".equals(normalizedPurpose) && aiImageCheckService != null) {
-                aiCheckResult = aiImageCheckService.verifyProductImageBytesBeforeUpload(
-                    file.getOriginalFilename(),
-                    file.getContentType(),
-                    bytes
-                );
-            }
-            FileUploadResponseDTO response = fileStorageService.store(
+            // Kiểm tra định dạng trước để tệp không hợp lệ không tốn một lượt gọi AI
+            FileStorageService.ValidatedFile validated = fileStorageService.validate(
                 file.getOriginalFilename(),
                 file.getContentType(),
                 file.getSize(),
                 new ByteArrayInputStream(bytes),
                 purpose
             );
+            AiImageCheckService.AiCheckResult aiCheckResult = null;
+            if ("PRODUCT_IMAGE".equals(validated.purpose()) && aiImageCheckService != null) {
+                aiCheckResult = aiImageCheckService.verifyProductImageBytesBeforeUpload(
+                    file.getOriginalFilename(),
+                    validated.contentType(),
+                    validated.content()
+                );
+            }
+            FileUploadResponseDTO response = fileStorageService.store(validated);
             if (aiCheckResult != null && aiCheckResult.checked()) {
                 response.setAiGenerated(aiCheckResult.aiGenerated());
                 response.setAiProbability(aiCheckResult.fakeProbability());
