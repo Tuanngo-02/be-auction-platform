@@ -425,6 +425,74 @@ class SellerAuctionIT {
     @Test
     @Transactional
     @WithMockUser(username = SELLER_A_LOGIN, authorities = AuthoritiesConstants.SELLER)
+    void unsoldAuctionCanBeRelistedButSoldProductCannot() throws Exception {
+        Product unsold = createProduct(sellerA, "Bình gốm chưa bán được", "APPROVED", null);
+        Product sold = createProduct(sellerA, "Bình gốm đã bán", "APPROVED", null);
+        Auction unsoldAuction = createClosedAuction(unsold, "FINISHED");
+        Auction soldAuction = createClosedAuction(sold, "FINISHED");
+        Auction rejectedOfSold = createClosedAuction(sold, "REJECTED");
+        AuctionResult result = new AuctionResult();
+        result.setAuctionId(soldAuction.getId());
+        auctionResultRepository.saveAndFlush(result);
+        AuctionOrder order = new AuctionOrder();
+        order.setAuctionId(soldAuction.getId());
+        order.setOrderStatus("UNPAID");
+        auctionOrderRepository.saveAndFlush(order);
+
+        expectCanRelist(unsoldAuction, true);
+        expectCanRelist(soldAuction, false);
+        expectCanRelist(rejectedOfSold, false);
+        mockMvc
+            .perform(get("/api/seller/auctions").param("keyword", "bình gốm"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[?(@.auctionId == " + unsoldAuction.getId() + ")].canRelist").value(true))
+            .andExpect(jsonPath("$.data.items[?(@.auctionId == " + soldAuction.getId() + ")].canRelist").value(false));
+
+        mockMvc
+            .perform(post("/api/seller/auctions").contentType(MediaType.APPLICATION_JSON).content(relistBody(sold)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.productalreadysold"));
+        mockMvc
+            .perform(post("/api/seller/auctions/{id}/submit", rejectedOfSold.getId()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.productalreadysold"));
+
+        mockMvc
+            .perform(post("/api/seller/auctions").contentType(MediaType.APPLICATION_JSON).content(relistBody(unsold)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.status").value("PENDING_REVIEW"));
+        // Đã có phiên mới đang chờ duyệt thì không đăng lại lần nữa
+        expectCanRelist(unsoldAuction, false);
+    }
+
+    private Auction createClosedAuction(Product product, String status) {
+        return createAuctionEntity(
+            product,
+            status,
+            new BigDecimal("10000000.00"),
+            null,
+            new BigDecimal("500000.00"),
+            Instant.now().minus(3, ChronoUnit.DAYS),
+            Instant.now().minus(1, ChronoUnit.DAYS)
+        );
+    }
+
+    private void expectCanRelist(Auction auction, boolean expected) throws Exception {
+        mockMvc
+            .perform(get("/api/seller/auctions/{id}", auction.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.canRelist").value(expected));
+    }
+
+    private String relistBody(Product product) {
+        return """
+        {"productId": %d, "startingPrice": 10000000, "bidIncrement": 500000, "startAt": "%s", "endAt": "%s", "submitForReview": true}
+        """.formatted(product.getId(), Instant.now().plus(1, ChronoUnit.DAYS), Instant.now().plus(3, ChronoUnit.DAYS));
+    }
+
+    @Test
+    @Transactional
+    @WithMockUser(username = SELLER_A_LOGIN, authorities = AuthoritiesConstants.SELLER)
     void createAuctionWithInvalidPricingOrScheduleReturnsBadRequest() throws Exception {
         Product product = createProduct(sellerA, "Sản phẩm kiểm thử validate giá và lịch", "APPROVED", null);
         Instant futureStart = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);

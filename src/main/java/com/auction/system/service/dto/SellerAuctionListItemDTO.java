@@ -22,6 +22,7 @@ public class SellerAuctionListItemDTO implements Serializable {
     private String status;
     private BigDecimal currentPrice;
     private long bidCount;
+    private boolean canRelist;
 
     public Long getAuctionId() {
         return auctionId;
@@ -117,5 +118,13 @@ public class SellerAuctionListItemDTO implements Serializable {
 
     public void setBidCount(long bidCount) {
         this.bidCount = bidCount;
+    }
+
+    public boolean isCanRelist() {
+        return canRelist;
+    }
+
+    public void setCanRelist(boolean canRelist) {
+        this.canRelist = canRelist;
     }
 }

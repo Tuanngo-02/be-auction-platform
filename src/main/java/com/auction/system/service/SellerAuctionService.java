@@ -38,6 +38,7 @@ public class SellerAuctionService {
 
     private static final Set<String> EDITABLE_STATUSES = Set.of(STATUS_DRAFT, STATUS_REJECTED);
     private static final Set<String> TERMINAL_STATUSES = Set.of(STATUS_FINISHED, STATUS_ENDED, STATUS_CANCELLED, STATUS_REJECTED);
+    private static final Set<String> RELISTABLE_STATUSES = Set.of(STATUS_FINISHED, STATUS_ENDED, STATUS_CANCELLED);
     private static final Set<String> FINISHED_STATUSES = Set.of(STATUS_FINISHED, STATUS_ENDED);
 
     private final AuctionRepository auctionRepository;
@@ -128,6 +129,8 @@ public class SellerAuctionService {
             .stream()
             .collect(Collectors.toMap(BidRepository.AuctionBidStatsProjection::getAuctionId, Function.identity()));
 
+        Set<Long> relistableProductIds = findRelistableProductIds(productById.values());
+
         List<SellerAuctionListItemDTO> items = auctions
             .stream()
             .map(auction -> {
@@ -149,6 +152,7 @@ public class SellerAuctionService {
                     stats != null && stats.getMaxBidAmount() != null ? stats.getMaxBidAmount() : auction.getStartingPrice()
                 );
                 dto.setBidCount(stats != null ? stats.getBidCount() : 0L);
+                dto.setCanRelist(canRelist(auction, relistableProductIds));
                 return dto;
             })
             .toList();
@@ -171,6 +175,7 @@ public class SellerAuctionService {
 
         validatePricingAndSchedule(req.getStartingPrice(), req.getReservePrice(), req.getBidIncrement(), req.getStartAt(), req.getEndAt());
 
+        assertProductNotSold(product.getId());
         if (auctionRepository.existsByProductIdAndStatusNotIn(product.getId(), TERMINAL_STATUSES)) {
             throw new BadRequestServiceException("Sản phẩm đã có một phiên đấu giá chưa kết thúc", ENTITY_NAME, "activeauctionexists");
         }
@@ -263,6 +268,7 @@ public class SellerAuctionService {
         dto.setCanEdit(canEdit(auction));
         dto.setCanSubmit(canSubmit(auction, product));
         dto.setCanDelete(canDelete(auction));
+        dto.setCanRelist(canRelist(auction, findRelistableProductIds(List.of(product))));
         return dto;
     }
 
@@ -282,6 +288,7 @@ public class SellerAuctionService {
         validatePricingAndSchedule(req.getStartingPrice(), req.getReservePrice(), req.getBidIncrement(), req.getStartAt(), req.getEndAt());
 
         if (STATUS_REJECTED.equalsIgnoreCase(auction.getStatus())) {
+            assertProductNotSold(auction.getProductId());
             if (auctionRepository.existsByProductIdAndIdNotAndStatusNotIn(auction.getProductId(), auction.getId(), TERMINAL_STATUSES)) {
                 throw new BadRequestServiceException(
                     "Sản phẩm đã có một phiên đấu giá chưa kết thúc khác",
@@ -322,6 +329,7 @@ public class SellerAuctionService {
                 "productnotapproved"
             );
         }
+        assertProductNotSold(product.getId());
         if (
             STATUS_REJECTED.equalsIgnoreCase(auction.getStatus()) &&
             auctionRepository.existsByProductIdAndIdNotAndStatusNotIn(auction.getProductId(), auction.getId(), TERMINAL_STATUSES)
@@ -466,6 +474,41 @@ public class SellerAuctionService {
             EDITABLE_STATUSES.contains(normalizeStatus(auction.getStatus())) &&
             PRODUCT_APPROVED.equalsIgnoreCase(product.getApprovalStatus())
         );
+    }
+
+    /** Sản phẩm đã có đơn hàng (đã có người thắng) thì không được mở phiên khác, tránh bán một món hai lần. */
+    private void assertProductNotSold(Long productId) {
+        if (!auctionOrderRepository.findProductIdsWithOrder(List.of(productId)).isEmpty()) {
+            throw new BadRequestServiceException(
+                "Sản phẩm đã có đơn hàng nên không thể tạo phiên đấu giá mới",
+                ENTITY_NAME,
+                "productalreadysold"
+            );
+        }
+    }
+
+    /** Sản phẩm đã duyệt, chưa có đơn hàng và không có phiên nào chưa kết thúc. */
+    private Set<Long> findRelistableProductIds(Collection<Product> products) {
+        Set<Long> productIds = products
+            .stream()
+            .filter(p -> PRODUCT_APPROVED.equalsIgnoreCase(p.getApprovalStatus()))
+            .map(Product::getId)
+            .collect(Collectors.toCollection(HashSet::new));
+        if (productIds.isEmpty()) {
+            return productIds;
+        }
+        Set<Long> blocked = new HashSet<>(auctionOrderRepository.findProductIdsWithOrder(productIds));
+        auctionRepository
+            .findByProductIdIn(productIds)
+            .stream()
+            .filter(a -> !TERMINAL_STATUSES.contains(a.getStatus()))
+            .forEach(a -> blocked.add(a.getProductId()));
+        productIds.removeAll(blocked);
+        return productIds;
+    }
+
+    private boolean canRelist(Auction auction, Set<Long> relistableProductIds) {
+        return RELISTABLE_STATUSES.contains(normalizeStatus(auction.getStatus())) && relistableProductIds.contains(auction.getProductId());
     }
 
     private boolean canDelete(Auction auction) {
